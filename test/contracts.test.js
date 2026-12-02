@@ -22,6 +22,7 @@ test("every key the QML and Model.js use exists in en.json", () => {
   for (const k of ["token.empty", "token.format"]) used.add(k)
   for (const k of ["now", "minutes", "hours", "hoursMinutes", "days", "daysHours"]) used.add("time." + k)
   for (const ms of [1, 90, 900, 9000].map(d => d * Model.DAY_MS)) used.add("rough." + Model.roughDuration(ms).unit)
+  for (const type of Model.ITEM_TYPES) used.add("level.type." + type)
   const missing = [...used].filter(k => !(k in en))
   assert.deepEqual(missing, [])
 })
@@ -40,6 +41,7 @@ test("every catalog key is used", () => {
   for (const st of [0, -1, -2, 401, 429, 500, 404]) dynamic.add(Model.errorInfo(st).key)
   for (const k of ["now", "minutes", "hours", "hoursMinutes", "days", "daysHours"]) dynamic.add("time." + k)
   for (const ms of [1, 90, 900].map(d => d * Model.DAY_MS)) dynamic.add("rough." + Model.roughDuration(ms).unit)
+  for (const type of Model.ITEM_TYPES) dynamic.add("level.type." + type)
   const model = fs.readFileSync(path.join(src, "Model.js"), "utf8")
   const unused = Object.keys(en).filter(k => !dynamic.has(k) && !qml.includes('"' + k + '"') && !model.includes('"' + k + '"'))
   assert.deepEqual(unused, [])
@@ -171,9 +173,7 @@ test("the Disconnect action stays visible while a Disconnect is incomplete", () 
   const panel = qmlSources["Panel.qml"]
   assert.match(panel, /disconnectIncomplete: root\.disconnectIncomplete/)
   // Reachable from the popup: the gear stays, and the popup opens on it.
-  // (inSubpage covers settings, where it's the back arrow.)
-  assert.match(panel, /visible: root\.hasToken \|\| root\.inSubpage \|\| root\.disconnectIncomplete/)
-  assert.match(panel, /readonly property bool inSubpage: view !== "main"/)
+  assert.match(panel, /visible: root\.hasToken \|\| root\.inSettings \|\| root\.disconnectIncomplete/)
   assert.match(panel, /if \(root\.disconnectIncomplete\) view = "settings"/)
   // No new token while a removal is still running.
   assert.match(qmlSources["TokenSession.qml"], /readonly property bool busy: phase !== "idle" \|\| store\.removing/)

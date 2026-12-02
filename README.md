@@ -2,7 +2,7 @@
 
 **WaniKani at a glance in your [Omarchy](https://omarchy.org) bar.**
 
-kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and lessons in the bar. Click it for a popup with your level progress, SRS stages and the review forecast. It can also remind you in the evening if your reviews aren't done yet.
+kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and lessons in the bar. Click it for a popup with your reviews and lessons, your current level's radicals, kanji and vocabulary, and your pace toward a goal level. It can also remind you in the evening if your reviews aren't done yet.
 
 <p align="center">
   <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/popup.png" alt="kanibar popup with review and lesson counts, level kanji progress, SRS stages and 24-hour forecast" width="360">
@@ -11,12 +11,10 @@ kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and l
 ## Features
 
 - **Bar pill:** reviews waiting right now, plus available lessons (`鰐 49 · 69`), optionally capped at your WaniKani daily lesson limit.
-- **Popup:**
-  - **Review and lesson counts**, each with a link that opens your reviews or lessons on wanikani.com.
-  - **Level progress:** every kanji of your current level, colored by SRS state, and a bar showing how close you are to leveling up.
-  - **SRS breakdown:** Apprentice / Guru / Master / Enlightened / Burned.
-  - **24-hour review forecast.**
-  - **Statistics page:** lessons per day, how long your levels take, and when you'll reach a target level at that pace.
+- **Popup**, in three tabs:
+  - **Reviews**, what to do now: review and lesson counts, each with a link that opens your reviews or lessons on wanikani.com, and the 24-hour review forecast.
+  - **Level 28** (your current level): radicals, kanji and vocabulary split by stage, how close you are to leveling up, and every item on request.
+  - **Goal**, where you're heading: when you'll reach a target level at a given number of lessons a day, a level timeline, lessons per day, and your SRS stages (Apprentice / Guru / Master / Enlightened / Burned).
 - **Done state:** once your reviews are cleared, the count turns into an accent-colored check.
 - **Daily reminder:** an optional notification at a time you choose, sent only if reviews are still waiting.
 - **Settings page** inside the popup, so you don't need to edit any config files.
@@ -85,47 +83,48 @@ The counts refresh in the background on an interval (see `refreshMinutes`), and 
 
 ### The popup
 
+The popup has three tabs right under its header, each named after what it shows: **Reviews**, what to do now; **Level 28** (always your current level); and **Goal**, where you're heading. Nothing appears on more than one of them. The open tab has an accent underline, and the popup always opens on Reviews. The header itself shows your username. The **gear** in the header opens the settings; there, the **←** arrow (or Escape) goes back to the tab you came from.
+
+#### Reviews
+
 - **Reviews / Lessons:** the same counts as the pill. With a [daily lesson limit](#dailylessonlimit-daily-lessons-0--no-limit) set, the Lessons tile also notes how many lessons are unlocked in total (e.g. *69 unlocked*); WaniKani's Lesson Picker still offers those. When there's something to do, the tile shows **Start reviews ↗** or **Start lessons ↗** and opens that session in your browser. Once your reviews are cleared, the Reviews tile changes to **All done**, with an accent border and the time until your next reviews:
 
   <p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/done.png" alt="kanibar with all reviews done: check mark in the bar and an All done tile" width="360"></p>
 
-- **Level N kanji:** every kanji of your current level, in lesson order:
-  - **Solid accent fill:** passed (reached Guru).
-  - **Gray fill:** in Apprentice.
-  - **Outline:** unlocked, waiting in your lessons.
-  - **Faded:** still locked.
-
-  Hover a kanji for its meaning and exact stage (e.g. *Apprentice 3*). The bar above fills as kanji reach Guru. The tick marks WaniKani's level-up threshold: **90% of the level's kanji at Guru**. The header shows how many are still needed.
-- **SRS stages:** how many items you have in each stage group across your whole account.
 - **Next 24 hours:** reviews unlocking each hour (hover a bar for the exact count).
-- **Header:** the **bar chart** icon opens the statistics page, the **gear** the settings. On either page, the **←** arrow goes back.
 - **Footer:** when the data was last updated, in your Omarchy language's time format.
 
-### The statistics page
+#### Level
 
-Click the **bar chart** icon next to the gear in the popup's header (or run the `stats` command). Escape or the **←** arrow goes back.
+Click **Level 28** (or run the `level` command) for your current level, with how many days you've been on it:
 
-The page answers one question first, and keeps the rest a click away:
+- **Radicals**, **Kanji** and **Vocabulary**, each as a bar split by stage: **Guru+** (passed) in the accent color, **Apprentice** in gray, **in lessons** in a pale accent, and **locked** as the bare track. Hover a bar for the exact counts. Each line also says how many have reached Guru.
+- **Kanji** decide your level-up: the tick marks WaniKani's threshold, **90% of the level's kanji at Guru**, and the line says how many are still needed. Radicals unlock the rest of the kanji; vocabulary doesn't count toward leveling up.
+- **Click a type's name** to see its items, one type at a time: radicals and kanji as a grid, vocabulary as a list of words that scrolls once it's long. Tiles follow the bar's colors (filled at Guru, gray in Apprentice, outlined in the accent while waiting in lessons, faded while locked). Hover one for its meaning and exact stage (e.g. *Apprentice 3*). A radical that WaniKani only has as an image shows its meaning instead.
+
+#### Goal
+
+Click **Goal** (or run the `goal` command). The tab answers one question first, and keeps the rest a click away:
 
 - **When you'll reach your target level:** the month in large type (e.g. *October 2028*), with how long that is and at how many lessons a day.
-- **Target** and **Per day:** change either to see a different answer. *Per day* starts at your 7-day average and isn't saved, so you can try out paces freely.
+- **Target** and **Per day:** change either to see a different answer. *Per day* starts at your 7-day average each time the popup opens and isn't saved, so you can try out paces freely.
 - **Level timeline:** the levels you've reached as a solid line, then the projection at your chosen lessons a day, dashed, with a mark for today. Hover it to see the month and level at any point, including where the projection puts you.
+- **SRS stages:** how many items you have in each stage group across your whole account.
 - **Lessons today**, and your **7-day** and **30-day** average per day. The averages count full days up to yesterday, so a half-finished today doesn't drag them down. A young account is averaged over the days since it started.
 
 **Show details** adds the rest (and **Hide details** puts it away again; it starts closed each time):
 
-- **Level pace:** how many days a level takes you, from unlock to level-up, as the median of your last 10 passed levels (so one slow month doesn't skew it), and how long you've been on your current level. Levels you left with a reset don't count.
-- **At your history:** when you'd reach the target if every remaining level took your typical time, also drawn on the timeline, dotted, with a legend.
+- **At your history:** when you'd reach the target if every remaining level took your typical time: the median of your last 10 passed levels, from unlock to level-up (so one slow month doesn't skew it; levels you left with a reset don't count). It's also drawn on the timeline, dotted, with a legend.
 - **Fastest possible:** the fewest lessons a day that reach the fastest pace WaniKani's review intervals allow (at least 7 days a level), and when that would get you there. Past that, more lessons only add reviews; if your *Per day* is already there, it says so.
 - **How it's worked out:** at a given number of lessons a day, each level takes as long as its items need at that rate, but never less than 7 days. That assumes you keep up with your reviews and do each level's lessons before moving on. How many items each level has comes from a table built into kanibar (WaniKani's levels as of December 2026): fetching it live would take about 11 MB.
 
-If your subscription ends before the target (free accounts stop at level 3), the page says so under the date.
+If your subscription ends before the target (free accounts stop at level 3), the tab says so under the date.
 
 Apart from the items per level, all of this comes from WaniKani's own records (when each lesson was started, and when each level was unlocked and passed), so it's the same on every computer, and includes your history from before you installed kanibar. Nothing is saved on disk.
 
 There's no reviews-per-day statistic: since 2023 the API no longer returns individual reviews, so kanibar could only estimate it, and only from the day it started tracking.
 
-Level progress and SRS stages are loaded only while the popup is open, and at most every two minutes. The background refresh stays small (see [API usage](#privacy-and-api-usage)).
+Level and Goal load their data only once you open one of them: your progress on the current level and the SRS stages at most every two minutes, your current level's items once per level, and lesson and level pace at most every 10 minutes. Reviews needs nothing beyond the bar's counts. The background refresh stays small (see [API usage](#privacy-and-api-usage)).
 
 ## Settings
 
@@ -191,11 +190,11 @@ The minimum number of waiting reviews needed to send a reminder. Raise it if a h
 
 **Send test notification** (settings page) sends the reminder right now with your current counts, so you can see what it looks like. The "already sent today" note appears once today's reminder has fired.
 
-### Statistics
+### Goal
 
 #### `statsTargetLevel`: Target level
 *Integer 2–60, default `60`.*
-The level the statistics page projects a date for. Change it on the statistics page itself. (The lessons-per-day field next to it is for trying things out and isn't saved.)
+The level the Goal tab projects a date for. Change it on the Goal tab itself. (The lessons-per-day field next to it is for trying things out and isn't saved.)
 
 ### Account
 
@@ -239,7 +238,8 @@ Everything goes through `omarchy-shell`, so you can bind these to keys in your H
 | `omarchy-shell shell toggle io.github.erfoip.kanibar` | Open or close the popup |
 | `omarchy-shell io.github.erfoip.kanibar refresh` | Refresh now |
 | `omarchy-shell io.github.erfoip.kanibar settings` | Open the popup on the settings page |
-| `omarchy-shell io.github.erfoip.kanibar stats` | Open the popup on the statistics page |
+| `omarchy-shell io.github.erfoip.kanibar level` | Open the popup on the Level tab |
+| `omarchy-shell io.github.erfoip.kanibar goal` | Open the popup on the Goal tab |
 | `omarchy-shell io.github.erfoip.kanibar changeToken` | Open the popup on the token field |
 | `omarchy-shell io.github.erfoip.kanibar testReminder` | Send the reminder notification now |
 | `omarchy-shell io.github.erfoip.kanibar setSetting <key> <json>` | Change a setting, e.g. `setSetting reminderTime '"19:30"'` or `setSetting reminderEnabled true` |
@@ -268,8 +268,8 @@ Only English ships so far. Translations are welcome:
 - **Defensive by default.** Every request goes to the fixed HTTPS address `api.wanikani.com` through `curl`, gives up after 15 seconds, and is dropped if the response exceeds 2 MB. The token reaches curl on stdin, never on the command line. Redirects are never followed, so the token can't be forwarded to another host, and your `~/.curlrc` is ignored so it can't change that. Data from the API is validated before use: counts are kept within sane ranges, lists are capped, and text such as usernames and kanji meanings is length-limited and always shown as plain text, never interpreted as markup.
 - **Requests.**
   - **Background refresh:** 2 requests (`/summary`, `/user`) every `refreshMinutes` and after each full hour, plus 1 (`/assignments` updated today) while `dailyLessonLimit` is set. You can turn this off.
-  - **Popup details:** 7 more (5 stage counts plus 2 for the current level), only while the popup is open and at most every two minutes.
-  - **Statistics page:** 2 or more (`/level_progressions`, plus one per 500 items for the assignments changed in the last 30 days), only while the page is open and at most every 10 minutes.
+  - **Level and SRS details** (Level and Goal tabs): 6 more (5 stage counts plus your progress on the current level), only while one of those tabs is open and at most every two minutes. The current level's items (about 450 KB) once more per level.
+  - **Lesson and level pace** (Goal tab, and the days on the Level tab): 2 or more (`/level_progressions`, plus one per 500 items for the assignments changed in the last 30 days), only while one of those tabs is open and at most every 10 minutes.
   - **Daily reminder:** 1 request.
 
   This is well under WaniKani's limit of 60 requests per minute.
@@ -310,7 +310,7 @@ omarchy restart shell                              # QML hot reload is unreliabl
 | `src/TokenStore.qml` | Looks up, saves and removes the token in the system keyring (`secret-tool`) |
 | `src/TokenSession.qml` | Token entry flow: check, save, cancel and disconnect, in a fixed order |
 | `src/Reminder.qml` | Daily review reminder and its notification |
-| `src/BarPill.qml`, `SettingsPage.qml`, `StatsPage.qml`, `LevelTimeline.qml`, `TokenEntry.qml`, `CountTiles.qml`, `LevelProgress.qml`, `SrsBreakdown.qml`, `ReviewForecast.qml` | Views: read state, emit intent |
+| `src/BarPill.qml`, `SettingsPage.qml`, `NavTabs.qml`, `LevelPage.qml`, `GoalPage.qml`, `TokenEntry.qml`, `CountTiles.qml`, `StageBar.qml`, `ItemGrid.qml`, `LevelTimeline.qml`, `SrsBreakdown.qml`, `ReviewForecast.qml` | Views: read state, emit intent |
 | `src/PlainText.qml`, `CaptionText.qml`, `ActionButton.qml`, `SectionHeader.qml`, `SettingRow.qml`, `StatTile.qml` | Small building blocks; all text goes through `PlainText`, and every action is an `ActionButton` (the shell's `Button`) |
 | `src/Localization.qml` | Catalog lookup and number/time formatting |
 | `src/Model.js` | Pure parsing, validation and placeholder helpers (no QML), unit-tested in `test/` |

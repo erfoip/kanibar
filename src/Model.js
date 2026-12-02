@@ -115,7 +115,8 @@ var MAX_MEANINGS = 20
 var MAX_LESSON_POSITION = 10000
 var MAX_TIMESTAMP_CHARS = 40
 var MAX_USERNAME_CHARS = 64
-var MAX_CHARACTERS_CHARS = 8
+var MAX_CHARACTERS_CHARS = 16      // vocabulary can be a long word
+var MAX_LEVEL_SUBJECTS = 500       // the largest level has about 210
 var MAX_MEANING_CHARS = 64
 var MAX_TOKEN_CHARS = 64
 var BURNED_STAGE = 9
@@ -280,10 +281,16 @@ function hourlySlots(forecast, now, hours) {
 // as an escape: private-use glyphs are invisible and easy to lose in edits.
 var DONE_MARK = "\uf00c"
 
-// Button icons, Nerd Font like DONE_MARK: a bar chart (nf-md-chart_bar,
-// U+F0128, the same icon set as the shell's gear) for Statistics, chevrons
-// (nf-fa-chevron_down/up, U+F078/U+F077) for showing and hiding details.
-var STATS_GLYPH = "\udb80\udd28"
+// Tab icons, Nerd Font like DONE_MARK (Material Design set, as the shell's
+// gear): an inbox for Reviews (nf-md-inbox, U+F0687), stairs for the level
+// (nf-md-stairs, U+F04CD), a checkered flag for the goal
+// (nf-md-flag_checkered, U+F023C).
+var REVIEWS_GLYPH = "\udb81\ude87"
+var LEVEL_GLYPH = "\udb81\udccd"
+var GOAL_GLYPH = "\udb80\ude3c"
+
+// Button icons: chevrons (nf-fa-chevron_down/up, U+F078/U+F077) for
+// showing and hiding details.
 var EXPAND_GLYPH = "\uf078"
 var COLLAPSE_GLYPH = "\uf077"
 
@@ -417,38 +424,72 @@ function primaryMeaning(subjectData) {
   return primary ? cleanText(primary.meaning, MAX_MEANING_CHARS) : ""
 }
 
-// subjectsJson: /subjects?levels=L&types=kanji
-// assignmentsJson: /assignments?levels=L&subject_types=kanji
-function levelProgress(subjectsJson, assignmentsJson, level) {
-  var bySubject = assignmentsBySubject(assignmentsJson)
+// The item types a level has, in lesson order. Kana-only vocabulary counts
+// as vocabulary.
+var ITEM_TYPES = ["radical", "kanji", "vocabulary"]
 
-  var items = []
-  list(subjectsJson && subjectsJson.data).forEach(function(subject) {
-    var resource = subject || {}
-    var subjectData = dataOf(resource)
-    if (subjectData.hidden_at || typeof resource.id !== "number") return
-    var assignment = bySubject[resource.id]
-    items.push({
-      id: resource.id,
-      characters: cleanText(subjectData.characters, MAX_CHARACTERS_CHARS) || "?",
-      meaning: primaryMeaning(subjectData),
-      position: clampInt(subjectData.lesson_position, 0, MAX_LESSON_POSITION),
+function itemType(object) {
+  if (object === "kana_vocabulary") return "vocabulary"
+  return ITEM_TYPES.indexOf(object) >= 0 ? object : ""
+}
+
+// /subjects?levels=L&hidden=false → the level's items without progress:
+// [{ id, type, characters, meaning, position }]. They don't change within
+// a level, so the service fetches them once per level. A radical that only
+// exists as an image has no characters (its meaning stands in).
+function parseLevelSubjects(json) {
+  var subjects = []
+  list(json && json.data, MAX_LEVEL_SUBJECTS).forEach(function(resource) {
+    var subject = resource || {}
+    var data = dataOf(subject)
+    var type = itemType(subject.object)
+    if (!type || data.hidden_at || typeof subject.id !== "number") return
+    subjects.push({
+      id: subject.id,
+      type: type,
+      characters: cleanText(data.characters, MAX_CHARACTERS_CHARS),
+      meaning: primaryMeaning(data),
+      position: clampInt(data.lesson_position, 0, MAX_LESSON_POSITION)
+    })
+  })
+  return subjects
+}
+
+// The level's items by type, each with its stage from
+// /assignments?levels=L: [{ type, items, total, counts: { passed,
+// learning, lesson, locked } }] in ITEM_TYPES order, types without items
+// left out. Kanji also carry `required` and `remaining`: WaniKani levels
+// you up once 90% of them have reached Guru (have a passed_at).
+function levelProgress(subjects, assignmentsJson, level) {
+  var bySubject = assignmentsBySubject(assignmentsJson)
+  var groups = ITEM_TYPES.map(function(type) { return { type: type, items: [] } })
+  list(subjects, MAX_LEVEL_SUBJECTS).forEach(function(subject) {
+    if (!subject) return
+    var group = groups[ITEM_TYPES.indexOf(subject.type)]
+    if (!group) return
+    var assignment = bySubject[subject.id]
+    group.items.push({
+      id: subject.id,
+      characters: subject.characters,
+      meaning: subject.meaning,
+      position: subject.position,
       stage: assignment ? clampInt(assignment.srs_stage, 0, BURNED_STAGE) : LOCKED_STAGE,
       passed: !!(assignment && assignment.passed_at)
     })
   })
-  items.sort(function(a, b) { return a.position - b.position })
-
-  var total = items.length
-  var passed = items.filter(function(item) { return item.passed }).length
-  var required = Math.ceil(total * LEVEL_UP_RATIO)
+  groups.forEach(function(group) {
+    group.items.sort(function(a, b) { return a.position - b.position })
+    group.total = group.items.length
+    group.counts = { passed: 0, learning: 0, lesson: 0, locked: 0 }
+    group.items.forEach(function(item) { group.counts[itemState(item)]++ })
+    if (group.type === "kanji") {
+      group.required = Math.ceil(group.total * LEVEL_UP_RATIO)
+      group.remaining = Math.max(0, group.required - group.counts.passed)
+    }
+  })
   return {
     level: clampInt(level, 0, MAX_LEVEL),
-    total: total,
-    passed: passed,
-    required: required,
-    remaining: Math.max(0, required - passed),
-    items: items
+    types: groups.filter(function(group) { return group.total > 0 })
   }
 }
 
@@ -457,7 +498,7 @@ function levelProgress(subjectsJson, assignmentsJson, level) {
 // machine shows the same numbers and nothing is stored on disk. Reviews per
 // day are left out: the API no longer returns review records.
 var DAY_MS = 24 * HOUR_MS
-var STATS_MAX_AGE_MS = 10 * MINUTE_MS    // the stats page refetches at most this often
+var STATS_MAX_AGE_MS = 10 * MINUTE_MS    // pace data refetches at most this often
 var LESSON_WINDOWS = [7, 30]             // days averaged, ending yesterday
 var PACE_LEVELS = 10                     // recent passed levels in the typical duration
 var MAX_LEVEL_PROGRESSIONS = 200         // resets can repeat levels
@@ -709,7 +750,7 @@ function roughDuration(ms) {
   return { unit: "years", value: Math.round(days / DAYS_PER_YEAR) }
 }
 
-// Coarse state for coloring a kanji tile.
+// Coarse state for coloring an item tile and its share of a stage bar.
 function itemState(item) {
   if (!item || item.stage < 0) return "locked"
   if (item.passed) return "passed"

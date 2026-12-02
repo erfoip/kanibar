@@ -5,12 +5,14 @@ import qs.Ui
 import "Model.js" as Model
 import "Palette.js" as Palette
 
-// The popup's statistics page, answer first: when the target level is
-// reached at the chosen lessons a day, the two inputs, the level timeline
-// and a strip of lesson counts. Everything else (level pace, the projection
-// at your history, the fastest pace, how it's worked out) waits behind
-// "Show details", and the timeline tells exact levels on hover. It reads
-// state and emits intent; Panel.qml owns the target level setting.
+// The popup's Goal tab, answer first: when the target level is reached
+// at the chosen lessons a day, the two inputs, the level timeline, a strip
+// of lesson counts and the SRS stages. Everything else (the projection at
+// your typical level time, the fastest pace, how it's worked out) waits
+// behind "Show details", and the timeline tells exact levels on hover. The
+// current level itself is the Level tab's. It reads state and emits
+// intent; Panel.qml owns the target level setting and the what-if lessons
+// a day.
 Column {
   id: page
 
@@ -31,10 +33,10 @@ Column {
 
   readonly property bool typing: targetField.editing || rateField.editing
 
-  // "What if": lessons a day for the rate projection. Starts at the recent
-  // average; changing it isn't saved, it's for trying things out.
-  property int rateOverride: 0
-  readonly property int lessonsPerDay: rateOverride > 0 ? rateOverride : Model.currentRate(lessonPace)
+  // "What if": lessons a day for the rate projection (Panel.lessonsPerDay:
+  // the recent average until edited).
+  property int lessonsPerDay: 1
+  property var srsGroups: null      // Model.srsBreakdown, or null
   readonly property bool ready: levelPace !== null
   readonly property bool targetReached: ready && targetLevel <= levelPace.level
   readonly property var historyProjection: Model.historyProjection(levelPace, targetLevel, now)
@@ -48,10 +50,10 @@ Column {
   readonly property var dashed: [Style.space(6), Style.space(4)]
 
   signal targetLevelEdited(int level)
+  signal rateEdited(int rate)
 
   spacing: Style.space(12)
 
-  function days(ms) { return Model.fill(l10n.t("stats.daysValue"), l10n.formatNumber(ms / Model.DAY_MS, 1)) }
   function perDay(value) { return value === null ? "–" : l10n.formatNumber(value, 1) }
 
   // A number over its label; several share a row.
@@ -211,7 +213,7 @@ Column {
       value: page.lessonsPerDay
       from: 1
       to: Model.MAX_LESSONS_PER_DAY
-      onModified: function(v) { page.rateOverride = v }
+      onModified: function(v) { page.rateEdited(v) }
     }
   }
 
@@ -264,6 +266,15 @@ Column {
     }
   }
 
+  SrsBreakdown {
+    visible: page.srsGroups !== null
+    width: parent.width
+    l10n: page.l10n
+    foreground: page.foreground
+    fontFamily: page.fontFamily
+    groups: page.srsGroups || []
+  }
+
   ActionButton {
     visible: page.ready
     text: page.showDetails ? page.l10n.t("stats.hideDetails") : page.l10n.t("stats.showDetails")
@@ -278,25 +289,6 @@ Column {
     visible: page.ready && page.showDetails
     width: parent.width
     spacing: Style.space(10)
-
-    Row {
-      id: paceStrip
-      width: parent.width
-      readonly property real cell: width / 2
-
-      MiniStat {
-        width: paceStrip.cell
-        value: page.ready && page.levelPace.typical !== null ? page.days(page.levelPace.typical) : "–"
-        label: page.ready ? Model.fill(page.l10n.tn("stats.typicalLevel", page.levelPace.sample),
-                                       page.l10n.formatNumber(page.levelPace.sample)) : ""
-      }
-      MiniStat {
-        width: paceStrip.cell
-        value: page.ready && page.levelPace.currentUnlocked !== null
-          ? page.days(Math.max(0, page.now - page.levelPace.currentUnlocked)) : "–"
-        label: page.ready ? Model.fill(page.l10n.t("stats.currentLevel"), page.l10n.formatNumber(page.levelPace.level)) : ""
-      }
-    }
 
     Flow {
       visible: !page.targetReached
@@ -327,7 +319,9 @@ Column {
         var p = page.historyProjection
         var l10n = page.l10n
         if (!p) return l10n.t("stats.noPace")
-        return Model.fill(l10n.t("stats.atHistory"), l10n.formatNumber(p.level), l10n.monthText(p.at), l10n.roughDurationText(p.ms))
+        var pace = page.levelPace
+        return Model.fill(l10n.tn("stats.atHistory", pace.sample), l10n.formatNumber(pace.typical / Model.DAY_MS, 1),
+                          l10n.formatNumber(pace.sample), l10n.formatNumber(p.level), l10n.monthText(p.at), l10n.roughDurationText(p.ms))
       }
     }
 

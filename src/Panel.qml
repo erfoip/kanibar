@@ -7,7 +7,9 @@ import "Model.js" as Model
 
 // Kanibar: WaniKani reviews and lessons on the Omarchy bar.
 // The pill shows reviews (and lessons) available now; clicking opens a popup
-// with level progress, SRS stages and the 24-hour forecast. Data comes from
+// in three tabs: Reviews (reviews, lessons and the 24-hour forecast), Level
+// (the current level's radicals, kanji and vocabulary) and Goal (pace,
+// projection to a target level and SRS stages). Data comes from
 // the official WaniKani API v2.
 //
 // Omarchy creates this widget once per monitor. The account itself (token,
@@ -109,18 +111,38 @@ Panel {
 
   readonly property bool showTokenEntry: ready && (!hasToken || tokenRejected || service.tokenSession.editing)
 
-  // "main", "settings" (gear in the popup header) or "stats" (footer link).
-  property string view: "main"
+  // Three tabs, "reviews" (what to do now), "level" (the current level) and
+  // "goal" (where you're heading), plus "settings" behind the gear,
+  // which returns to the tab it was opened from.
+  property string view: "reviews"
+  property string lastTab: "reviews"
+  onViewChanged: if (view !== "settings") lastTab = view
   readonly property bool inSettings: view === "settings"
-  readonly property bool inStats: view === "stats"
-  readonly property bool inSubpage: view !== "main"
-  readonly property bool showMain: ready && !inSubpage && !showTokenEntry
-  readonly property bool showStats: ready && inStats && !showTokenEntry
+  readonly property bool showReviews: ready && view === "reviews" && !showTokenEntry
+  readonly property bool showLevel: ready && view === "level" && !showTokenEntry
+  readonly property bool showGoal: ready && view === "goal" && !showTokenEntry
+  readonly property bool showTabs: ready && hasToken && !inSettings && !showTokenEntry
 
-  // The stats page loads once it's open and the user (for the level) is
-  // known, whichever comes last.
-  readonly property bool wantsStats: showStats && user !== null
-  onWantsStatsChanged: if (wantsStats) service.refreshStats(false)
+  readonly property var tabOptions: [
+    { value: "reviews", label: strings.t("tab.reviews"), icon: Model.REVIEWS_GLYPH },
+    { value: "level", label: Model.fill(strings.t("tab.level"), strings.formatNumber(user ? user.level : 0)), icon: Model.LEVEL_GLYPH },
+    { value: "goal", label: strings.t("tab.goal"), icon: Model.GOAL_GLYPH }
+  ]
+
+  // Lessons a day for the Goal what-if (0 = the recent average). Not
+  // saved: it starts over each time the popup opens.
+  property int goalRate: 0
+  readonly property int lessonsPerDay: goalRate > 0 ? goalRate : Model.currentRate(lessonPace)
+
+  // Level and Goal need more than the bar's counts: the level's items
+  // and SRS stages (details), and lesson and level pace (stats). They load
+  // once one of those tabs is open and the user (for the level) is known,
+  // so a popup that only shows Reviews costs no extra requests.
+  readonly property bool wantsDetails: (showLevel || showGoal) && user !== null
+  onWantsDetailsChanged: if (wantsDetails) {
+    service.refreshDetails(false)
+    service.refreshStats(false)
+  }
 
   readonly property var pillParts: {
     if (!ready) return { main: "…", extra: "", done: false }
@@ -133,8 +155,8 @@ Panel {
 
   function refresh() {
     root.now = Date.now()
-    if (root.service) root.service.refresh(root.opened)
-    if (root.service && root.wantsStats) root.service.refreshStats(true)
+    if (root.service) root.service.refresh(root.wantsDetails)
+    if (root.service && root.wantsDetails) root.service.refreshStats(false)
   }
 
   // Writes one key into this widget's shell.json entry; the shell pushes the
@@ -154,15 +176,15 @@ Panel {
     root.view = "settings"
   }
 
-  function openStats() {
+  function openTab(tab) {
     root.open()
-    root.view = "stats"
+    root.view = tab
   }
 
   function startTokenChange() {
     if (!root.ready) return
     root.open()
-    root.view = "main"
+    root.view = "reviews"
     root.tokenSession.startEditing()
   }
 
@@ -178,15 +200,16 @@ Panel {
       refresh()
     } else {
       if (root.ready) root.tokenSession.reset()
-      view = "main"
+      view = "reviews"
+      goalRate = 0
     }
   }
 
-  // A Disconnect on any screen returns every screen to its main view.
+  // A Disconnect on any screen returns every screen to Reviews.
   Connections {
     target: root.service
     ignoreUnknownSignals: true
-    function onDisconnected() { root.view = "main" }
+    function onDisconnected() { root.view = "reviews" }
   }
 
   ShellIpc {
@@ -202,8 +225,9 @@ Panel {
     function testReminder() { if (root.reminder) root.reminder.send(root.reviews, root.lessons) }
     // Opens the popup on its settings page.
     function settings() { root.showSettings() }
-    // Opens the popup on its statistics page.
-    function stats() { root.openStats() }
+    // Open the popup on its Level or Goal tab.
+    function level() { root.openTab("level") }
+    function goal() { root.openTab("goal") }
     // Opens the popup on the token field, like "Change token".
     function changeToken() { root.startTokenChange() }
     // Same path the settings page uses, for scripts and dotfiles:
@@ -282,10 +306,10 @@ Panel {
       id: body
       property alias tokenInput: tokenEntry.input
       anchors.fill: parent
-      blocked: (root.showTokenEntry && tokenEntry.input.activeFocus) || settingsPage.typing || statsPage.typing
+      blocked: (root.showTokenEntry && tokenEntry.input.activeFocus) || settingsPage.typing || goalPage.typing
       implicitHeight: column.implicitHeight
       onCloseRequested: {
-        if (root.inSubpage) root.view = "main"
+        if (root.inSettings) root.view = root.lastTab
         else root.close()
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
@@ -303,48 +327,43 @@ Panel {
         PanelHero {
           foreground: body.fg
           fontFamily: body.family
-          title: root.inSettings ? strings.t("hero.settingsTitle")
-            : root.inStats ? strings.t("hero.statsTitle")
-            : strings.t("hero.title")
-          // Statistics and Settings on the main view; Back on either page.
-          trailingControl: Row {
-            spacing: Style.space(2)
-
-            PanelActionButton {
-              visible: root.hasToken && !root.inSubpage
-              iconText: Model.STATS_GLYPH
-              tooltipText: strings.t("action.stats")
-              foreground: body.fg
-              fontFamily: body.family
-              onClicked: root.view = "stats"
-            }
-            PanelActionButton {
-              // Also while a Disconnect is unfinished: its retry is on the
-              // settings page.
-              visible: root.hasToken || root.inSubpage || root.disconnectIncomplete
-              // Back points the reading direction's way: left, or right in RTL.
-              iconText: root.inSubpage ? (Commons.I18n.rightToLeft ? "󰁔" : "󰁍") : "󰒓"
-              tooltipText: root.inSubpage ? strings.t("action.back") : strings.t("action.settings")
-              foreground: body.fg
-              fontFamily: body.family
-              onClicked: root.view = root.inSubpage ? "main" : "settings"
-            }
+          title: root.inSettings ? strings.t("hero.settingsTitle") : strings.t("hero.title")
+          trailingControl: PanelActionButton {
+            // Also while a Disconnect is unfinished: its retry is on the
+            // settings page.
+            visible: root.hasToken || root.inSettings || root.disconnectIncomplete
+            // Back points the reading direction's way: left, or right in RTL.
+            iconText: root.inSettings ? (Commons.I18n.rightToLeft ? "󰁔" : "󰁍") : "󰒓"
+            tooltipText: root.inSettings ? strings.t("action.back") : strings.t("action.settings")
+            foreground: body.fg
+            fontFamily: body.family
+            onClicked: root.view = root.inSettings ? root.lastTab : "settings"
           }
           // PanelHero renders meta as PlainText (and upper-cases it).
           meta: {
             if (root.inSettings) return strings.t("hero.settingsMeta")
             if (!root.hasToken) return strings.t("hero.notConnected")
             if (!root.user) return strings.t("hero.loading")
-            var level = strings.formatNumber(root.user.level)
-            return root.user.username
-              ? Model.fill(strings.t("hero.levelUser"), level, root.user.username)
-              : Model.fill(strings.t("hero.level"), level)
+            // The Level tab names the level; the header names the account.
+            if (root.user.username) return root.user.username
+            return Model.fill(strings.t("hero.level"), strings.formatNumber(root.user.level))
           }
           iconComponent: PlainText {
             text: Model.ICON_GLYPH
             foreground: Commons.Color.accent
             font.pixelSize: Style.font.display
           }
+        }
+
+        // ---------- Tabs ----------
+        NavTabs {
+          visible: root.showTabs
+          width: parent.width
+          options: root.tabOptions
+          value: root.inSettings ? root.lastTab : root.view
+          foreground: body.fg
+          fontFamily: body.family
+          onChanged: function(v) { root.view = v }
         }
 
         SettingsPage {
@@ -377,9 +396,20 @@ Panel {
           onEditingDone: body.forceActiveFocus()
         }
 
-        StatsPage {
-          id: statsPage
-          visible: root.showStats
+        LevelPage {
+          visible: root.showLevel
+          width: parent.width
+          l10n: strings
+          foreground: body.fg
+          fontFamily: body.family
+          info: root.levelInfo
+          currentUnlocked: root.levelPace && root.levelPace.currentUnlocked !== null ? root.levelPace.currentUnlocked : -1
+          now: root.now
+        }
+
+        GoalPage {
+          id: goalPage
+          visible: root.showGoal
           width: parent.width
           l10n: strings
           foreground: body.fg
@@ -391,7 +421,10 @@ Panel {
           targetLevel: root.statsTargetLevel
           maxLevel: root.user ? root.user.maxLevel : Model.MAX_LEVEL
           now: root.now
+          lessonsPerDay: root.lessonsPerDay
+          srsGroups: root.srsCounts
           onTargetLevelEdited: function(level) { root.persistSetting("statsTargetLevel", level) }
+          onRateEdited: function(rate) { root.goalRate = rate }
         }
 
         TokenEntry {
@@ -419,7 +452,7 @@ Panel {
         // ---------- Request error ----------
         PlainText {
           width: parent.width
-          visible: root.showMain && root.error !== null
+          visible: root.showReviews && root.error !== null
           wrapMode: Text.WordWrap
           text: strings.message(root.error)
           foreground: Commons.Color.urgent
@@ -427,7 +460,7 @@ Panel {
         }
 
         CountTiles {
-          visible: root.showMain && root.summary !== null
+          visible: root.showReviews && root.summary !== null
           width: parent.width
           l10n: strings
           foreground: body.fg
@@ -443,26 +476,8 @@ Panel {
           onLessonsActivated: root.openUrl(Model.LESSON_URL)
         }
 
-        LevelProgress {
-          visible: root.showMain && root.levelInfo !== null
-          width: parent.width
-          l10n: strings
-          foreground: body.fg
-          fontFamily: body.family
-          info: root.levelInfo
-        }
-
-        SrsBreakdown {
-          visible: root.showMain && root.srsCounts !== null
-          width: parent.width
-          l10n: strings
-          foreground: body.fg
-          fontFamily: body.family
-          groups: root.srsCounts || []
-        }
-
         ReviewForecast {
-          visible: root.showMain && root.summary !== null
+          visible: root.showReviews && root.summary !== null
           width: parent.width
           l10n: strings
           foreground: body.fg
@@ -473,7 +488,7 @@ Panel {
 
         // ---------- Footer ----------
         Item {
-          visible: root.showMain && root.hasToken
+          visible: root.showReviews && root.hasToken
           width: parent.width
           implicitHeight: updatedText.implicitHeight
 

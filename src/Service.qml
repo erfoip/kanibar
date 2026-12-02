@@ -93,19 +93,24 @@ Item {
   property bool loading: false
   property real lastUpdated: 0
 
-  // ---------- Popup details: SRS breakdown + level progress ----------
-  // Fetched only while a popup is open, at most every DETAILS_MAX_AGE_MS,
-  // so the background refresh stays at two requests (three with a daily
-  // lesson limit).
+  // ---------- Details: SRS breakdown + level progress ----------
+  // For the Level and Goal tabs: fetched only while one of them is open,
+  // at most every DETAILS_MAX_AGE_MS, so the background refresh stays at
+  // two requests (three with a daily lesson limit).
   property var srsCounts: null
   property var levelInfo: null
+  // The current level's items (Model.parseLevelSubjects), fetched once per
+  // level: about 450 KB, unchanged within a level.
+  property var levelSubjects: null
+  property int levelSubjectsLevel: 0
   property bool detailsLoading: false
   property real detailsUpdated: 0
   property int detailsLevel: 0
 
-  // ---------- Statistics page ----------
-  // Fetched only while a stats page is open, at most every STATS_MAX_AGE_MS,
-  // and kept in memory only.
+  // ---------- Lesson and level pace ----------
+  // For the Goal tab, and the day count on the Level tab: fetched only
+  // while one of them is open, at most every STATS_MAX_AGE_MS, and kept in
+  // memory only.
   property var lessonPace: null          // Model.lessonPace
   property var levelPace: null           // Model.levelPace
   property bool statsLoading: false
@@ -241,8 +246,9 @@ Item {
     var epoch = service.attachEpoch
     var groups = Model.SRS_GROUPS
     var paths = groups.map(function(group) { return "/assignments?srs_stages=" + group.stages })
-    paths.push("/subjects?types=kanji&levels=" + level)
-    paths.push("/assignments?subject_types=kanji&levels=" + level)
+    paths.push("/assignments?levels=" + level)
+    var needSubjects = service.levelSubjects === null || service.levelSubjectsLevel !== level
+    if (needSubjects) paths.push("/subjects?hidden=false&levels=" + level)
 
     apiClient.getAll(paths, function(results) {
       if (!service.stillAttached(epoch)) return
@@ -251,8 +257,10 @@ Item {
       if (results.some(function(r) { return r.status !== 200 })) return
       var counts = {}
       groups.forEach(function(group, i) { counts[group.key] = Model.totalCount(results[i].json) })
-      var subjects = results[groups.length].json
-      var assignments = results[groups.length + 1].json
+      var assignments = results[groups.length].json
+      var subjects = needSubjects ? Model.parseLevelSubjects(results[groups.length + 1].json) : service.levelSubjects
+      service.levelSubjects = subjects
+      service.levelSubjectsLevel = level
       service.srsCounts = Model.srsBreakdown(counts)
       service.levelInfo = Model.levelProgress(subjects, assignments, level)
       service.detailsLevel = level
@@ -281,6 +289,8 @@ Item {
     service.lastUpdated = 0
     service.srsCounts = null
     service.levelInfo = null
+    service.levelSubjects = null
+    service.levelSubjectsLevel = 0
     service.detailsLoading = false
     service.detailsUpdated = 0
     service.detailsLevel = 0

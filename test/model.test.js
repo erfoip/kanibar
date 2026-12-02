@@ -79,11 +79,10 @@ const MARKUP = '<img src="https://example.invalid/tracker"><b>x</b>'
 
 test("markup-shaped username and meaning stay literal and bounded", () => {
   assert.equal(Model.parseUser({ data: { username: MARKUP } }).username, MARKUP)
-  const p = Model.levelProgress(
-    { data: [{ id: 1, data: { characters: MARKUP, meanings: [{ meaning: MARKUP, primary: true }] } }] },
-    { data: [] }, 1)
-  assert.equal(p.items[0].characters, MARKUP.slice(0, 8))
-  assert.equal(p.items[0].meaning, MARKUP)
+  const subjects = Model.parseLevelSubjects(
+    { data: [{ id: 1, object: "kanji", data: { characters: MARKUP, meanings: [{ meaning: MARKUP, primary: true }] } }] })
+  assert.equal(subjects[0].characters, MARKUP.slice(0, Model.MAX_CHARACTERS_CHARS))
+  assert.equal(subjects[0].meaning, MARKUP)
 })
 
 test("fill inserts untrusted text without re-scanning it", () => {
@@ -210,36 +209,59 @@ test("srsBreakdown fills missing groups and clamps", () => {
   assert.equal(Model.totalCount(null), 0)
 })
 
-test("levelProgress applies the 90% Guru rule and skips hidden kanji", () => {
-  const subjects = { data: [] }
-  for (let i = 1; i <= 11; i++) {
-    subjects.data.push({ id: i, data: { characters: "字" + i, lesson_position: 12 - i, meanings: [{ meaning: "m" + i, primary: true }], hidden_at: i === 11 ? "2020-01-01T00:00:00Z" : null } })
-  }
-  const assignments = { data: [
-    { data: { subject_id: 1, srs_stage: 5, passed_at: "2026-11-01T00:00:00Z" } },
-    { data: { subject_id: 2, srs_stage: 7, passed_at: "2026-11-01T00:00:00Z" } },
-    { data: { subject_id: 3, srs_stage: 3, passed_at: null } },
-    { data: { subject_id: 4, srs_stage: 0, passed_at: null } }
+test("parseLevelSubjects keeps radicals, kanji and vocabulary, and skips hidden ones", () => {
+  const json = { data: [
+    { id: 1, object: "radical", data: { characters: "一", lesson_position: 0, meanings: [{ meaning: "ground", primary: true }] } },
+    { id: 2, object: "radical", data: { characters: null, lesson_position: 1, meanings: [{ meaning: "gun", primary: true }] } },
+    { id: 3, object: "kanji", data: { characters: "字", lesson_position: 2 } },
+    { id: 4, object: "kana_vocabulary", data: { characters: "ぺらぺら", lesson_position: 3 } },
+    { id: 5, object: "vocabulary", data: { characters: "文字", lesson_position: 4, hidden_at: "2020-01-01T00:00:00Z" } },
+    { id: 6, object: "level_progression", data: {} },
+    { id: "7", object: "kanji", data: { characters: "x" } },
+    null
   ] }
-  const p = Model.levelProgress(subjects, assignments, 12)
-  assert.equal(p.total, 10)            // hidden one dropped
-  assert.equal(p.passed, 2)
-  assert.equal(p.required, 9)          // ceil(10 * 0.9)
-  assert.equal(p.remaining, 7)
-  assert.equal(p.items[0].characters, "字10")  // sorted by lesson_position
-  const byId = Object.fromEntries(p.items.map(it => [it.id, Model.itemState(it)]))
-  assert.equal(byId[1], "passed")
-  assert.equal(byId[3], "learning")
-  assert.equal(byId[4], "lesson")
-  assert.equal(byId[5], "locked")
+  const subjects = Model.parseLevelSubjects(json)
+  assert.deepEqual(plain(subjects.map(s => [s.id, s.type])), [[1, "radical"], [2, "radical"], [3, "kanji"], [4, "vocabulary"]])
+  assert.equal(subjects[1].characters, "")          // an image-only radical
+  assert.equal(subjects[1].meaning, "gun")
+  assert.deepEqual(plain(Model.parseLevelSubjects(null)), [])
 })
 
-test("levelProgress caps subjects and clamps stages", () => {
-  const subjects = { data: Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, data: { characters: "字" } })) }
-  const assignments = { data: [{ data: { subject_id: 1, srs_stage: 99 } }] }
-  const p = Model.levelProgress(subjects, assignments, 5)
-  assert.equal(p.total, Model.MAX_ENTRIES)
-  assert.equal(p.items.find(it => it.id === 1).stage, 9)
+test("levelProgress counts each type's stages and applies the 90% Guru rule to kanji", () => {
+  const subjects = []
+  for (let i = 1; i <= 10; i++) subjects.push({ id: i, type: "kanji", characters: "字" + i, meaning: "m" + i, position: 20 - i })
+  subjects.push({ id: 11, type: "radical", characters: "一", meaning: "ground", position: 0 })
+  subjects.push({ id: 12, type: "vocabulary", characters: "一つ", meaning: "one thing", position: 30 })
+  const assignments = { data: [
+    { data: { subject_id: 1, srs_stage: 5, passed_at: "2026-11-01T00:00:00Z" } },
+    { data: { subject_id: 2, srs_stage: 4, passed_at: "2026-11-01T00:00:00Z" } },   // dropped back, still passed
+    { data: { subject_id: 3, srs_stage: 3, passed_at: null } },
+    { data: { subject_id: 4, srs_stage: 0, passed_at: null } },
+    { data: { subject_id: 11, srs_stage: 99, passed_at: "2026-10-01T00:00:00Z" } }
+  ] }
+  const p = Model.levelProgress(subjects, assignments, 12)
+  assert.equal(p.level, 12)
+  assert.deepEqual(plain(p.types.map(t => t.type)), ["radical", "kanji", "vocabulary"])
+  const [radicals, kanji, vocabulary] = p.types
+  assert.deepEqual(plain(kanji.counts), { passed: 2, learning: 1, lesson: 1, locked: 6 })
+  assert.equal(kanji.total, 10)
+  assert.equal(kanji.required, 9)                    // ceil(10 * 0.9)
+  assert.equal(kanji.remaining, 7)
+  assert.equal(kanji.items[0].characters, "字10")    // sorted by lesson_position
+  assert.equal(radicals.items[0].stage, 9)           // clamped
+  assert.deepEqual(plain(radicals.counts), { passed: 1, learning: 0, lesson: 0, locked: 0 })
+  assert.deepEqual(plain(vocabulary.counts), { passed: 0, learning: 0, lesson: 0, locked: 1 })
+  assert.equal(vocabulary.required, undefined)
+  const byId = Object.fromEntries(kanji.items.map(it => [it.id, Model.itemState(it)]))
+  assert.deepEqual([byId[1], byId[3], byId[4], byId[5]], ["passed", "learning", "lesson", "locked"])
+})
+
+test("levelProgress leaves out empty types and caps subjects", () => {
+  const p = Model.levelProgress([{ id: 1, type: "kanji", characters: "字", meaning: "", position: 0 }], { data: [] }, 1)
+  assert.deepEqual(plain(p.types.map(t => t.type)), ["kanji"])
+  const many = Array.from({ length: 2000 }, (_, i) => ({ id: i + 1, type: "vocabulary", characters: "語", meaning: "", position: i }))
+  assert.equal(Model.levelProgress(many, null, 5).types[0].total, Model.MAX_LEVEL_SUBJECTS)
+  assert.deepEqual(plain(Model.levelProgress(null, null, 5).types), [])
 })
 
 test("stageInfo", () => {
