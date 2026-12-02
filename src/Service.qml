@@ -70,6 +70,8 @@ Item {
   readonly property bool reminderEnabled: setting("reminderEnabled", false) === true
   readonly property string reminderTime: Model.clockText(setting("reminderTime", Model.DEFAULT_REMINDER_TIME))
   readonly property int reminderMinReviews: Model.intSetting(setting("reminderMinReviews", 1), 1, 1)
+  readonly property int statsTargetLevel: Model.intSetting(setting("statsTargetLevel", Model.DEFAULT_TARGET_LEVEL),
+                                                           Model.DEFAULT_TARGET_LEVEL, 2, Model.MAX_LEVEL)
   // WaniKani's "Maximum Recommended Daily Lessons", entered by hand: the API
   // doesn't expose it. 0 = no limit (show every unlocked lesson).
   readonly property int dailyLessonLimit: Model.intSetting(setting("dailyLessonLimit", 0), 0, 0, Model.MAX_DAILY_LESSON_LIMIT)
@@ -100,6 +102,16 @@ Item {
   property bool detailsLoading: false
   property real detailsUpdated: 0
   property int detailsLevel: 0
+
+  // ---------- Statistics page ----------
+  // Fetched only while a stats page is open, at most every STATS_MAX_AGE_MS,
+  // and kept in memory only.
+  property var lessonPace: null          // Model.lessonPace
+  property var levelPace: null           // Model.levelPace
+  property bool statsLoading: false
+  property real statsUpdated: 0
+  property int statsLevel: 0
+  property var statsError: null          // Model message or null
 
   // ---------- Token problems ----------
   property bool tokenRejected: false   // last refresh got a 401 or the token is malformed
@@ -169,6 +181,55 @@ Item {
     }
   }
 
+  // Every page of a collection, up to Model.MAX_PAGES, then
+  // callback(status, resources). Stops when the last widget detaches.
+  function getPages(path, epoch, callback) {
+    var resources = []
+    function step(pagePath, page) {
+      apiClient.get(pagePath, function(status, json) {
+        if (!service.stillAttached(epoch)) return
+        if (status !== 200) { callback(status, null); return }
+        resources = resources.concat(Model.list(json.data, Model.PAGE_SIZE))
+        var next = Model.nextPagePath(json)
+        if (next && page + 1 < Model.MAX_PAGES) step(next, page + 1)
+        else callback(200, resources)
+      })
+    }
+    step(path, 0)
+  }
+
+  function refreshStats(force) {
+    if (!service.attached) return
+    var level = service.user ? service.user.level : 0
+    if (!level || service.statsLoading || !service.hasToken) return
+    var fresh = Date.now() - service.statsUpdated < Model.STATS_MAX_AGE_MS
+    if (!force && fresh && level === service.statsLevel) return
+
+    service.statsLoading = true
+    var epoch = service.attachEpoch
+    var now = Date.now()
+    apiClient.get("/level_progressions", function(status, json) {
+      if (!service.stillAttached(epoch)) return
+      if (status !== 200) return service.statsFailed(status)
+      var pace = Model.levelPace(json, level)
+      service.getPages(Model.recentStartsPath(now), epoch, function(pagesStatus, assignments) {
+        if (pagesStatus !== 200) return service.statsFailed(pagesStatus)
+        service.levelPace = pace
+        service.lessonPace = Model.lessonPace(assignments, now, pace.accountStart)
+        service.statsError = null
+        service.statsLevel = level
+        service.statsUpdated = Date.now()
+        service.statsLoading = false
+      })
+    })
+  }
+
+  // Keeps the previous numbers visible.
+  function statsFailed(status) {
+    service.statsError = Model.errorInfo(status)
+    service.statsLoading = false
+  }
+
   function refreshDetails(force) {
     if (!service.attached) return
     var level = service.user ? service.user.level : 0
@@ -223,6 +284,12 @@ Item {
     service.detailsLoading = false
     service.detailsUpdated = 0
     service.detailsLevel = 0
+    service.lessonPace = null
+    service.levelPace = null
+    service.statsLoading = false
+    service.statsUpdated = 0
+    service.statsLevel = 0
+    service.statsError = null
     service.tokenRejected = false
     service.tokenMalformed = false
   }
@@ -247,6 +314,7 @@ Item {
       service.attachEpoch++
       service.loading = false
       service.detailsLoading = false
+      service.statsLoading = false
     }
   }
 

@@ -28,7 +28,8 @@
       "highlightThreshold": 0,
       "reminderEnabled": false,
       "reminderTime": "19:00",
-      "reminderMinReviews": 1
+      "reminderMinReviews": 1,
+      "statsTargetLevel": 60
     },
     "schema": [
       {
@@ -97,6 +98,16 @@
         "step": 1,
         "defaultValue": 1,
         "description": "Only remind when at least this many reviews are waiting."
+      },
+      {
+        "key": "statsTargetLevel",
+        "type": "integer",
+        "label": "Target level (statistics)",
+        "min": 2,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 60,
+        "description": "The level the statistics page projects a date for, at your typical level pace."
       }
     ]
   }

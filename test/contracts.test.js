@@ -21,6 +21,7 @@ test("every key the QML and Model.js use exists in en.json", () => {
   for (const st of [0, -1, -2, 401, 429, 500, 404]) used.add(Model.errorInfo(st).key)
   for (const k of ["token.empty", "token.format"]) used.add(k)
   for (const k of ["now", "minutes", "hours", "hoursMinutes", "days", "daysHours"]) used.add("time." + k)
+  for (const ms of [1, 90, 900, 9000].map(d => d * Model.DAY_MS)) used.add("rough." + Model.roughDuration(ms).unit)
   const missing = [...used].filter(k => !(k in en))
   assert.deepEqual(missing, [])
 })
@@ -38,6 +39,7 @@ test("every catalog key is used", () => {
   for (const s of [-1, 0, 3, 6, 7, 8, 9]) dynamic.add(Model.stageInfo(s).key)
   for (const st of [0, -1, -2, 401, 429, 500, 404]) dynamic.add(Model.errorInfo(st).key)
   for (const k of ["now", "minutes", "hours", "hoursMinutes", "days", "daysHours"]) dynamic.add("time." + k)
+  for (const ms of [1, 90, 900].map(d => d * Model.DAY_MS)) dynamic.add("rough." + Model.roughDuration(ms).unit)
   const model = fs.readFileSync(path.join(src, "Model.js"), "utf8")
   const unused = Object.keys(en).filter(k => !dynamic.has(k) && !qml.includes('"' + k + '"') && !model.includes('"' + k + '"'))
   assert.deepEqual(unused, [])
@@ -169,8 +171,39 @@ test("the Disconnect action stays visible while a Disconnect is incomplete", () 
   const panel = qmlSources["Panel.qml"]
   assert.match(panel, /disconnectIncomplete: root\.disconnectIncomplete/)
   // Reachable from the popup: the gear stays, and the popup opens on it.
-  assert.match(panel, /visible: root\.hasToken \|\| root\.inSettings \|\| root\.disconnectIncomplete/)
+  // (inSubpage covers settings, where it's the back arrow.)
+  assert.match(panel, /visible: root\.hasToken \|\| root\.inSubpage \|\| root\.disconnectIncomplete/)
+  assert.match(panel, /readonly property bool inSubpage: view !== "main"/)
   assert.match(panel, /if \(root\.disconnectIncomplete\) view = "settings"/)
   // No new token while a removal is still running.
   assert.match(qmlSources["TokenSession.qml"], /readonly property bool busy: phase !== "idle" \|\| store\.removing/)
+})
+
+// A function named like a property in the same file is shadowed by the
+// property, and calling it fails at runtime ("is not a function").
+test("no QML function shares a name with a property in its file", () => {
+  const clashes = []
+  for (const [file, source] of Object.entries(qmlSources)) {
+    const props = new Set([...source.matchAll(/^\s*(?:readonly |required |default )*property \S+ (\w+)/gm)].map(m => m[1]))
+    for (const m of source.matchAll(/^\s*function (\w+)\(/gm)) if (props.has(m[1])) clashes.push(file + ": " + m[1])
+  }
+  assert.deepEqual(clashes, [])
+})
+
+// A shell UI type used without `import qs.Ui` fails only at runtime ("is
+// not a type"), and takes the whole widget off the bar; qmllint misses it.
+test("every file using a qs.Ui type imports qs.Ui", () => {
+  const qmldir = path.join(process.env.OMARCHY_PATH || "/usr/share/omarchy", "shell", "Ui", "qmldir")
+  const uiTypes = fs.existsSync(qmldir)
+    ? fs.readFileSync(qmldir, "utf8").split("\n").map(l => /^(\w+) [\d.]+ /.exec(l)).filter(Boolean).map(m => m[1])
+    : ["PanelToolTip", "NumberField", "TextField", "ToggleSwitch", "PanelSectionHeader", "PanelSeparator"]
+  const own = new Set(qmlFiles.map(f => f.replace(/\.qml$/, "")))
+  const missing = []
+  for (const [file, source] of Object.entries(qmlSources)) {
+    if (/^import qs\.Ui\s*$/m.test(source)) continue
+    for (const type of uiTypes) {
+      if (!own.has(type) && new RegExp("^\\s*(?:\\w+:\\s*)?" + type + " \\{", "m").test(source)) missing.push(file + ": " + type)
+    }
+  }
+  assert.deepEqual(missing, [])
 })

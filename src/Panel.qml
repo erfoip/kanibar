@@ -79,6 +79,10 @@ Panel {
   readonly property real lastUpdated: ready ? service.lastUpdated : 0
   readonly property var srsCounts: ready ? service.srsCounts : null
   readonly property var levelInfo: ready ? service.levelInfo : null
+  readonly property var lessonPace: ready ? service.lessonPace : null
+  readonly property var levelPace: ready ? service.levelPace : null
+  readonly property bool statsLoading: ready && service.statsLoading
+  readonly property var statsError: ready ? service.statsError : null
   readonly property bool tokenRejected: ready && service.tokenRejected
   readonly property bool tokenMalformed: ready && service.tokenMalformed
   readonly property bool disconnectIncomplete: ready && service.tokenSession.disconnectIncomplete
@@ -95,6 +99,7 @@ Panel {
   readonly property bool reminderEnabled: ready && service.reminderEnabled
   readonly property string reminderTime: ready ? service.reminderTime : Model.DEFAULT_REMINDER_TIME
   readonly property int reminderMinReviews: ready ? service.reminderMinReviews : 1
+  readonly property int statsTargetLevel: ready ? service.statsTargetLevel : Model.DEFAULT_TARGET_LEVEL
 
   // Nothing the bar would show besides the done check (hideWhenIdle hides it).
   readonly property bool idle: Model.idle(summary, showLessons)
@@ -104,10 +109,18 @@ Panel {
 
   readonly property bool showTokenEntry: ready && (!hasToken || tokenRejected || service.tokenSession.editing)
 
-  // "main" or "settings" (gear in the popup header).
+  // "main", "settings" (gear in the popup header) or "stats" (footer link).
   property string view: "main"
   readonly property bool inSettings: view === "settings"
-  readonly property bool showMain: ready && !inSettings && !showTokenEntry
+  readonly property bool inStats: view === "stats"
+  readonly property bool inSubpage: view !== "main"
+  readonly property bool showMain: ready && !inSubpage && !showTokenEntry
+  readonly property bool showStats: ready && inStats && !showTokenEntry
+
+  // The stats page loads once it's open and the user (for the level) is
+  // known, whichever comes last.
+  readonly property bool wantsStats: showStats && user !== null
+  onWantsStatsChanged: if (wantsStats) service.refreshStats(false)
 
   readonly property var pillParts: {
     if (!ready) return { main: "…", extra: "", done: false }
@@ -121,6 +134,7 @@ Panel {
   function refresh() {
     root.now = Date.now()
     if (root.service) root.service.refresh(root.opened)
+    if (root.service && root.wantsStats) root.service.refreshStats(true)
   }
 
   // Writes one key into this widget's shell.json entry; the shell pushes the
@@ -138,6 +152,11 @@ Panel {
   function showSettings() {
     root.open()
     root.view = "settings"
+  }
+
+  function openStats() {
+    root.open()
+    root.view = "stats"
   }
 
   function startTokenChange() {
@@ -183,6 +202,8 @@ Panel {
     function testReminder() { if (root.reminder) root.reminder.send(root.reviews, root.lessons) }
     // Opens the popup on its settings page.
     function settings() { root.showSettings() }
+    // Opens the popup on its statistics page.
+    function stats() { root.openStats() }
     // Opens the popup on the token field, like "Change token".
     function changeToken() { root.startTokenChange() }
     // Same path the settings page uses, for scripts and dotfiles:
@@ -261,10 +282,10 @@ Panel {
       id: body
       property alias tokenInput: tokenEntry.input
       anchors.fill: parent
-      blocked: (root.showTokenEntry && tokenEntry.input.activeFocus) || settingsPage.typing
+      blocked: (root.showTokenEntry && tokenEntry.input.activeFocus) || settingsPage.typing || statsPage.typing
       implicitHeight: column.implicitHeight
       onCloseRequested: {
-        if (root.inSettings) root.view = "main"
+        if (root.inSubpage) root.view = "main"
         else root.close()
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
@@ -282,17 +303,32 @@ Panel {
         PanelHero {
           foreground: body.fg
           fontFamily: body.family
-          title: root.inSettings ? strings.t("hero.settingsTitle") : strings.t("hero.title")
-          trailingControl: PanelActionButton {
-            // Also while a Disconnect is unfinished: its retry is on the
-            // settings page.
-            visible: root.hasToken || root.inSettings || root.disconnectIncomplete
-            // Back points the reading direction's way: left, or right in RTL.
-            iconText: root.inSettings ? (Commons.I18n.rightToLeft ? "󰁔" : "󰁍") : "󰒓"
-            tooltipText: root.inSettings ? strings.t("action.back") : strings.t("action.settings")
-            foreground: body.fg
-            fontFamily: body.family
-            onClicked: root.view = root.inSettings ? "main" : "settings"
+          title: root.inSettings ? strings.t("hero.settingsTitle")
+            : root.inStats ? strings.t("hero.statsTitle")
+            : strings.t("hero.title")
+          // Statistics and Settings on the main view; Back on either page.
+          trailingControl: Row {
+            spacing: Style.space(2)
+
+            PanelActionButton {
+              visible: root.hasToken && !root.inSubpage
+              iconText: Model.STATS_GLYPH
+              tooltipText: strings.t("action.stats")
+              foreground: body.fg
+              fontFamily: body.family
+              onClicked: root.view = "stats"
+            }
+            PanelActionButton {
+              // Also while a Disconnect is unfinished: its retry is on the
+              // settings page.
+              visible: root.hasToken || root.inSubpage || root.disconnectIncomplete
+              // Back points the reading direction's way: left, or right in RTL.
+              iconText: root.inSubpage ? (Commons.I18n.rightToLeft ? "󰁔" : "󰁍") : "󰒓"
+              tooltipText: root.inSubpage ? strings.t("action.back") : strings.t("action.settings")
+              foreground: body.fg
+              fontFamily: body.family
+              onClicked: root.view = root.inSubpage ? "main" : "settings"
+            }
           }
           // PanelHero renders meta as PlainText (and upper-cases it).
           meta: {
@@ -339,6 +375,23 @@ Panel {
           accountError: root.ready ? root.tokenSession.accountError : null
           onDisconnectRequested: if (root.ready) root.tokenSession.disconnect()
           onEditingDone: body.forceActiveFocus()
+        }
+
+        StatsPage {
+          id: statsPage
+          visible: root.showStats
+          width: parent.width
+          l10n: strings
+          foreground: body.fg
+          fontFamily: body.family
+          lessonPace: root.lessonPace
+          levelPace: root.levelPace
+          loading: root.statsLoading
+          error: root.statsError
+          targetLevel: root.statsTargetLevel
+          maxLevel: root.user ? root.user.maxLevel : Model.MAX_LEVEL
+          now: root.now
+          onTargetLevelEdited: function(level) { root.persistSetting("statsTargetLevel", level) }
         }
 
         TokenEntry {

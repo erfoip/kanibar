@@ -16,12 +16,15 @@ QtObject {
 
   function t(key) { return catalog.t(key) }
   function tn(key, n) { return catalog.tn(key, n) }
-  function formatNumber(n) { return Commons.I18n.formatNumber(n) }
+  // `decimals` fixes the digits after the point; omitted, whole numbers.
+  function formatNumber(n, decimals) { return Commons.I18n.formatNumber(n, decimals) }
 
   // A Model message ({ key, arg }) as text.
   function message(info) { return info ? Model.fill(t(info.key), info.arg) : "" }
 
   function timeText(ms) { return new Date(ms).toLocaleTimeString(formatLocale, Locale.ShortFormat) }
+  // Month and year, for dates far enough ahead that the day doesn't matter.
+  function monthText(ms) { return formatLocale.toString(new Date(ms), "MMMM yyyy") }
   function hourText(ms) { return formatLocale.toString(new Date(ms), "HH") }
 
   function durationText(target, now) {
@@ -35,6 +38,12 @@ QtObject {
     case "daysHours": return Model.fill(t("time.daysHours"), formatNumber(d.days), formatNumber(d.hours))
     }
     return ""
+  }
+
+  // A long span as whole days, months or years, e.g. "in about 9 years".
+  function roughDurationText(ms) {
+    var d = Model.roughDuration(ms)
+    return Model.fill(tn("rough." + d.unit, d.value), formatNumber(d.value))
   }
 
   function stageText(stage) {

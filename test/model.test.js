@@ -56,7 +56,9 @@ test("hourlySlots buckets the forecast into 24 fixed hours", () => {
 
 test("parseUser", () => {
   const u = Model.parseUser({ data: { username: "koichi", level: 12, subscription: { active: true, max_level_granted: 60 } } })
-  assert.deepEqual(plain(u), { username: "koichi", level: 12 })
+  assert.deepEqual(plain(u), { username: "koichi", level: 12, maxLevel: 60 })
+  assert.equal(Model.parseUser({ data: { level: 2, subscription: { max_level_granted: 3 } } }).maxLevel, 3)
+  assert.equal(Model.parseUser({ data: { level: 2 } }).maxLevel, 60)
 })
 
 test("parseUser clamps and cleans untrusted fields", () => {
@@ -318,4 +320,141 @@ test("a used-up daily limit counts as idle", () => {
   const done = Model.limitLessons({ reviews: 0, lessons: 69 }, 15, 15)
   assert.equal(Model.idle(done, true), true)
   assert.deepEqual(plain(Model.barParts(done, true)), { main: Model.DONE_MARK, extra: "", done: true })
+})
+
+// ---------- Statistics ----------
+
+const day = (d, h = 12) => new Date(2026, 10, d, h, 0).getTime()   // November 2026, local time
+
+test("recentStartsPath covers the last 30 days at stages up to Master", () => {
+  const now = day(15, 13)
+  assert.equal(Model.recentStartsPath(now),
+    "/assignments?srs_stages=1,2,3,4,5,6,7&updated_after=" + new Date(2026, 9, 16).toISOString())
+})
+
+test("nextPagePath follows only pages of the API base", () => {
+  const page = (url) => ({ pages: { next_url: url } })
+  assert.equal(Model.nextPagePath(page("https://api.wanikani.com/v2/assignments?page_after_id=80&srs_stages=1,2")), "/assignments?page_after_id=80&srs_stages=1,2")
+  assert.equal(Model.nextPagePath(page(null)), null)
+  assert.equal(Model.nextPagePath(page("https://evil.example/v2/assignments")), null)
+  assert.equal(Model.nextPagePath(page("https://api.wanikani.com/v2evil/x")), null)
+  assert.equal(Model.nextPagePath(page("https://api.wanikani.com/v2/a b")), null)
+  assert.equal(Model.nextPagePath(page("https://api.wanikani.com/v2/" + "a".repeat(2000))), null)
+  assert.equal(Model.nextPagePath({}), null)
+})
+
+test("lessonPace counts today and averages full days up to yesterday", () => {
+  const now = day(15, 13)
+  const started = (t) => ({ data: { started_at: new Date(t).toISOString() } })
+  const assignments = [
+    started(day(15, 9)), started(day(15, 10)),            // today: 2
+    ...Array.from({ length: 14 }, (_, i) => started(day(14 - (i % 7)))),  // 14 in the last 7 days
+    ...Array.from({ length: 16 }, () => started(day(1))),                  // 16 more within 30 days
+    started(day(14) - 40 * Model.DAY_MS),                  // too old
+    { data: { started_at: null } }, null
+  ]
+  const p = Model.lessonPace(assignments, now, day(1, 0) - 100 * Model.DAY_MS)
+  assert.equal(p.today, 2)
+  assert.deepEqual(plain(p.averages), [{ days: 7, perDay: 2 }, { days: 30, perDay: 1 }])
+})
+
+test("lessonPace averages a new account over its days so far", () => {
+  const now = day(15, 13)
+  const started = (t) => ({ data: { started_at: new Date(t).toISOString() } })
+  const p = Model.lessonPace([started(day(13)), started(day(14)), started(day(14))], now, day(13, 8))
+  assert.deepEqual(plain(p.averages), [{ days: 7, perDay: 1.5 }, { days: 30, perDay: 1.5 }])
+  assert.equal(Model.lessonPace([], now, day(15, 8)).averages[0].perDay, null)   // started today
+  assert.equal(Model.lessonPace(null, now, null).today, 0)
+})
+
+test("levelPace takes the median of recent passed levels and skips resets", () => {
+  const iso = (t) => new Date(t).toISOString()
+  const prog = (level, unlocked, passedDays, extra = {}) => ({ data: {
+    level, unlocked_at: iso(unlocked), passed_at: passedDays === null ? null : iso(unlocked + passedDays * Model.DAY_MS), ...extra } })
+  const json = { data: [
+    prog(1, day(1), 3), prog(2, day(4), 10), prog(3, day(14), 7),
+    prog(3, day(2), 1, { abandoned_at: iso(day(3)) }),     // from a reset
+    prog(4, day(21), null)
+  ] }
+  const pace = Model.levelPace(json, 4)
+  assert.equal(pace.typical, 7 * Model.DAY_MS)
+  assert.equal(pace.sample, 3)
+  assert.equal(pace.currentUnlocked, day(21))
+  assert.equal(pace.accountStart, day(1))
+  assert.equal(Model.levelPace({ data: [prog(1, day(1), 3), prog(2, day(4), 5)] }, 3).typical, 4 * Model.DAY_MS)  // even count
+  assert.equal(Model.levelPace(null, 1).typical, null)
+})
+
+test("historyProjection adds what's left of this level and a typical level for each after it", () => {
+  const pace = { typical: 8 * Model.DAY_MS, sample: 5, level: 10, currentUnlocked: day(10), accountStart: day(1) }
+  const p = Model.historyProjection(pace, 13, day(13))               // 3 of 8 days used
+  assert.equal(p.ms, (5 + 2 * 8) * Model.DAY_MS)
+  assert.equal(p.at, day(13) + p.ms)
+  assert.deepEqual(plain(p.path.map(s => s.level)), [11, 12, 13])
+  assert.equal(p.path[0].at, day(18))
+  assert.equal(Model.historyProjection(pace, 11, day(25)).ms, 0)     // overdue: due now
+  assert.equal(Model.historyProjection(pace, 10, day(13)), null)     // already there
+  assert.equal(Model.historyProjection({ ...pace, typical: null }, 20, day(13)), null)
+  assert.equal(Model.historyProjection(null, 20, day(13)), null)
+})
+
+test("rateProjection spreads each level's items over the lessons a day, at least 7 days a level", () => {
+  assert.equal(Model.ITEMS_PER_LEVEL.length, 60)
+  const pace = { typical: null, sample: 0, level: 28, currentUnlocked: day(2), accountStart: day(1), history: [] }
+  const slow = Model.rateProjection(pace, 30, day(2), 7)               // 173 and 163 items
+  assert.equal(slow.ms, (173 / 7 + 163 / 7) * Model.DAY_MS)
+  assert.equal(slow.srsLimited, false)
+  const fast = Model.rateProjection(pace, 30, day(2), 100)
+  assert.equal(fast.ms, 2 * Model.MIN_LEVEL_DAYS * Model.DAY_MS)
+  assert.equal(fast.srsLimited, true)
+  assert.equal(Model.rateProjection(pace, 28, day(2), 7), null)
+  assert.equal(Model.fastestRate(pace, 30), Math.ceil(173 / 7))
+  assert.equal(Model.fastestRate(null, 30), null)
+})
+
+test("currentRate starts the what-if at the recent average", () => {
+  assert.equal(Model.currentRate({ averages: [{ days: 7, perDay: 6.9 }, { days: 30, perDay: 4.1 }] }), 7)
+  assert.equal(Model.currentRate({ averages: [{ days: 7, perDay: 0 }, { days: 30, perDay: 4.1 }] }), 4)
+  assert.equal(Model.currentRate({ averages: [{ days: 7, perDay: null }, { days: 30, perDay: null }] }), 1)
+  assert.equal(Model.currentRate(null), 1)
+})
+
+test("timeline helpers: range, year ticks and step corners", () => {
+  const history = [{ level: 1, at: day(1) }, { level: 2, at: day(5) }]
+  const r = Model.timelineRange(history, [[{ level: 3, at: day(20) }]], day(10))
+  assert.deepEqual(plain(r), { from: day(1), to: day(20) })
+  assert.equal(Model.timelineRange([], [], day(10)).to, day(10) + Model.DAY_MS)
+  const ticks = Model.yearTicks(new Date(2022, 7, 15).getTime(), new Date(2035, 11, 1).getTime())
+  assert.ok(ticks.length <= 6 && ticks.length >= 4, String(ticks.length))
+  assert.equal(new Date(ticks[0]).getFullYear(), 2023)
+  assert.deepEqual(plain(Model.stepPoints(history[0], history.slice(1), day(9))),
+    [{ at: day(1), level: 1 }, { at: day(5), level: 1 }, { at: day(5), level: 2 }, { at: day(9), level: 2 }])
+})
+
+test("levelPace lists the levels reached, in order", () => {
+  const iso = (t) => new Date(t).toISOString()
+  const json = { data: [
+    { data: { level: 2, unlocked_at: iso(day(4)), passed_at: null } },
+    { data: { level: 1, unlocked_at: iso(day(1)), passed_at: iso(day(4)) } },
+    { data: { level: 2, unlocked_at: iso(day(2)), abandoned_at: iso(day(3)) } }
+  ] }
+  assert.deepEqual(plain(Model.levelPace(json, 2).history), [{ level: 1, at: day(1) }, { level: 2, at: day(4) }])
+})
+
+test("roughDuration picks days, months or years", () => {
+  const d = (n) => n * Model.DAY_MS
+  assert.deepEqual(plain(Model.roughDuration(d(0.2))), { unit: "days", value: 1 })
+  assert.deepEqual(plain(Model.roughDuration(d(59))), { unit: "days", value: 59 })
+  assert.deepEqual(plain(Model.roughDuration(d(60))), { unit: "months", value: 2 })
+  assert.deepEqual(plain(Model.roughDuration(d(700))), { unit: "months", value: 23 })
+  assert.deepEqual(plain(Model.roughDuration(d(3313))), { unit: "years", value: 9 })
+})
+
+test("levelAt reads a step line at a given time", () => {
+  const steps = [{ level: 28, at: day(2) }, { level: 29, at: day(20) }, { level: 30, at: day(28) }]
+  assert.equal(Model.levelAt(steps, day(1)), 0)
+  assert.equal(Model.levelAt(steps, day(2)), 28)
+  assert.equal(Model.levelAt(steps, day(25)), 29)
+  assert.equal(Model.levelAt(steps, day(29)), 30)
+  assert.equal(Model.levelAt(null, day(29)), 0)
 })

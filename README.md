@@ -16,6 +16,7 @@ kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and l
   - **Level progress:** every kanji of your current level, colored by SRS state, and a bar showing how close you are to leveling up.
   - **SRS breakdown:** Apprentice / Guru / Master / Enlightened / Burned.
   - **24-hour review forecast.**
+  - **Statistics page:** lessons per day, how long your levels take, and when you'll reach a target level at that pace.
 - **Done state:** once your reviews are cleared, the count turns into an accent-colored check.
 - **Daily reminder:** an optional notification at a time you choose, sent only if reviews are still waiting.
 - **Settings page** inside the popup, so you don't need to edit any config files.
@@ -97,7 +98,32 @@ The counts refresh in the background on an interval (see `refreshMinutes`), and 
   Hover a kanji for its meaning and exact stage (e.g. *Apprentice 3*). The bar above fills as kanji reach Guru. The tick marks WaniKani's level-up threshold: **90% of the level's kanji at Guru**. The header shows how many are still needed.
 - **SRS stages:** how many items you have in each stage group across your whole account.
 - **Next 24 hours:** reviews unlocking each hour (hover a bar for the exact count).
+- **Header:** the **bar chart** icon opens the statistics page, the **gear** the settings. On either page, the **←** arrow goes back.
 - **Footer:** when the data was last updated, in your Omarchy language's time format.
+
+### The statistics page
+
+Click the **bar chart** icon next to the gear in the popup's header (or run the `stats` command). Escape or the **←** arrow goes back.
+
+The page answers one question first, and keeps the rest a click away:
+
+- **When you'll reach your target level:** the month in large type (e.g. *October 2028*), with how long that is and at how many lessons a day.
+- **Target** and **Per day:** change either to see a different answer. *Per day* starts at your 7-day average and isn't saved, so you can try out paces freely.
+- **Level timeline:** the levels you've reached as a solid line, then the projection at your chosen lessons a day, dashed, with a mark for today. Hover it to see the month and level at any point, including where the projection puts you.
+- **Lessons today**, and your **7-day** and **30-day** average per day. The averages count full days up to yesterday, so a half-finished today doesn't drag them down. A young account is averaged over the days since it started.
+
+**Show details** adds the rest (and **Hide details** puts it away again; it starts closed each time):
+
+- **Level pace:** how many days a level takes you, from unlock to level-up, as the median of your last 10 passed levels (so one slow month doesn't skew it), and how long you've been on your current level. Levels you left with a reset don't count.
+- **At your history:** when you'd reach the target if every remaining level took your typical time, also drawn on the timeline, dotted, with a legend.
+- **Fastest possible:** the fewest lessons a day that reach the fastest pace WaniKani's review intervals allow (at least 7 days a level), and when that would get you there. Past that, more lessons only add reviews; if your *Per day* is already there, it says so.
+- **How it's worked out:** at a given number of lessons a day, each level takes as long as its items need at that rate, but never less than 7 days. That assumes you keep up with your reviews and do each level's lessons before moving on. How many items each level has comes from a table built into kanibar (WaniKani's levels as of December 2026): fetching it live would take about 11 MB.
+
+If your subscription ends before the target (free accounts stop at level 3), the page says so under the date.
+
+Apart from the items per level, all of this comes from WaniKani's own records (when each lesson was started, and when each level was unlocked and passed), so it's the same on every computer, and includes your history from before you installed kanibar. Nothing is saved on disk.
+
+There's no reviews-per-day statistic: since 2023 the API no longer returns individual reviews, so kanibar could only estimate it, and only from the day it started tracking.
 
 Level progress and SRS stages are loaded only while the popup is open, and at most every two minutes. The background refresh stays small (see [API usage](#privacy-and-api-usage)).
 
@@ -165,6 +191,12 @@ The minimum number of waiting reviews needed to send a reminder. Raise it if a h
 
 **Send test notification** (settings page) sends the reminder right now with your current counts, so you can see what it looks like. The "already sent today" note appears once today's reminder has fired.
 
+### Statistics
+
+#### `statsTargetLevel`: Target level
+*Integer 2–60, default `60`.*
+The level the statistics page projects a date for. Change it on the statistics page itself. (The lessons-per-day field next to it is for trying things out and isn't saved.)
+
 ### Account
 
 The token is not a setting: it lives only in your system keyring.
@@ -193,7 +225,8 @@ The settings page's **Account** section shows who you're connected as, and has:
   "refreshMinutes": 10,
   "reminderEnabled": true,
   "reminderTime": "19:00",
-  "reminderMinReviews": 10
+  "reminderMinReviews": 10,
+  "statsTargetLevel": 30
 }
 ```
 
@@ -206,6 +239,7 @@ Everything goes through `omarchy-shell`, so you can bind these to keys in your H
 | `omarchy-shell shell toggle io.github.erfoip.kanibar` | Open or close the popup |
 | `omarchy-shell io.github.erfoip.kanibar refresh` | Refresh now |
 | `omarchy-shell io.github.erfoip.kanibar settings` | Open the popup on the settings page |
+| `omarchy-shell io.github.erfoip.kanibar stats` | Open the popup on the statistics page |
 | `omarchy-shell io.github.erfoip.kanibar changeToken` | Open the popup on the token field |
 | `omarchy-shell io.github.erfoip.kanibar testReminder` | Send the reminder notification now |
 | `omarchy-shell io.github.erfoip.kanibar setSetting <key> <json>` | Change a setting, e.g. `setSetting reminderTime '"19:30"'` or `setSetting reminderEnabled true` |
@@ -235,6 +269,7 @@ Only English ships so far. Translations are welcome:
 - **Requests.**
   - **Background refresh:** 2 requests (`/summary`, `/user`) every `refreshMinutes` and after each full hour, plus 1 (`/assignments` updated today) while `dailyLessonLimit` is set. You can turn this off.
   - **Popup details:** 7 more (5 stage counts plus 2 for the current level), only while the popup is open and at most every two minutes.
+  - **Statistics page:** 2 or more (`/level_progressions`, plus one per 500 items for the assignments changed in the last 30 days), only while the page is open and at most every 10 minutes.
   - **Daily reminder:** 1 request.
 
   This is well under WaniKani's limit of 60 requests per minute.
@@ -275,13 +310,13 @@ omarchy restart shell                              # QML hot reload is unreliabl
 | `src/TokenStore.qml` | Looks up, saves and removes the token in the system keyring (`secret-tool`) |
 | `src/TokenSession.qml` | Token entry flow: check, save, cancel and disconnect, in a fixed order |
 | `src/Reminder.qml` | Daily review reminder and its notification |
-| `src/BarPill.qml`, `SettingsPage.qml`, `TokenEntry.qml`, `CountTiles.qml`, `LevelProgress.qml`, `SrsBreakdown.qml`, `ReviewForecast.qml` | Views: read state, emit intent |
-| `src/PlainText.qml`, `CaptionText.qml`, `LinkText.qml`, `SectionHeader.qml`, `SettingRow.qml`, `StatTile.qml` | Small building blocks; all text goes through `PlainText` |
+| `src/BarPill.qml`, `SettingsPage.qml`, `StatsPage.qml`, `LevelTimeline.qml`, `TokenEntry.qml`, `CountTiles.qml`, `LevelProgress.qml`, `SrsBreakdown.qml`, `ReviewForecast.qml` | Views: read state, emit intent |
+| `src/PlainText.qml`, `CaptionText.qml`, `ActionButton.qml`, `SectionHeader.qml`, `SettingRow.qml`, `StatTile.qml` | Small building blocks; all text goes through `PlainText`, and every action is an `ActionButton` (the shell's `Button`) |
 | `src/Localization.qml` | Catalog lookup and number/time formatting |
 | `src/Model.js` | Pure parsing, validation and placeholder helpers (no QML), unit-tested in `test/` |
 | `src/Palette.js` | Colors derived from the bar foreground |
 | `i18n/` | Translation catalogs (`en.json`) |
-| `test/` | `model.test.js`: Model.js unit tests. `contracts.test.js`: every string exists in `en.json` and is used, every text renders plain text, animations stay within Omarchy's motion rules. `transport.test.js`: curl, run for real. `fake-keyring.js`: a stand-in `secret-tool`, so tests never touch your real keyring. `token-session.test.js`, `service.test.js`, `token-entry.test.js`: the token entry flow, the shared service (including two screens acting at once) and the token field, run in Quickshell (skipped without `qs` and Omarchy's shell) |
+| `test/` | `model.test.js`: Model.js unit tests. `contracts.test.js`: every string exists in `en.json` and is used, every text renders plain text, animations stay within Omarchy's motion rules. `transport.test.js`: curl, run for real. `fake-keyring.js`: a stand-in `secret-tool`, so tests never touch your real keyring. `token-session.test.js`, `service.test.js`, `token-entry.test.js`, `timeline.test.js`: the token entry flow, the shared service (including two screens acting at once), the token field and the timeline's hover text, run in Quickshell (skipped without `qs` and Omarchy's shell) |
 | `preview.png` | Marketplace preview |
 
 ## License

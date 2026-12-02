@@ -32,6 +32,7 @@ var FORECAST_TICK_EVERY = 6                 // hour label every N bars
 var DEFAULT_REFRESH_MINUTES = 10
 var MAX_REFRESH_MINUTES = 60
 var DEFAULT_REMINDER_TIME = "19:00"
+var DEFAULT_TARGET_LEVEL = 60
 
 // ---------- Request limits ----------
 var REQUEST_TIMEOUT_MS = 15 * SECOND_MS
@@ -196,9 +197,12 @@ function parseSummary(json, now) {
 // ---------- /user ----------
 function parseUser(json) {
   var data = dataOf(json)
+  var subscription = objectOr(data.subscription, {})
   return {
     username: cleanText(data.username, MAX_USERNAME_CHARS),
-    level: clampInt(data.level, 0, MAX_LEVEL)
+    level: clampInt(data.level, 0, MAX_LEVEL),
+    // Free accounts stop at level 3.
+    maxLevel: typeof subscription.max_level_granted === "number" ? clampInt(subscription.max_level_granted, 1, MAX_LEVEL) : MAX_LEVEL
   }
 }
 
@@ -275,6 +279,13 @@ function hourlySlots(forecast, now, hours) {
 // Nerd Font check (nf-fa-check, U+F00C), bolder than ✓ at bar size. Written
 // as an escape: private-use glyphs are invisible and easy to lose in edits.
 var DONE_MARK = "\uf00c"
+
+// Button icons, Nerd Font like DONE_MARK: a bar chart (nf-md-chart_bar,
+// U+F0128, the same icon set as the shell's gear) for Statistics, chevrons
+// (nf-fa-chevron_down/up, U+F078/U+F077) for showing and hiding details.
+var STATS_GLYPH = "\udb80\udd28"
+var EXPAND_GLYPH = "\uf078"
+var COLLAPSE_GLYPH = "\uf077"
 
 // The pill in two parts so the done mark can take the accent color:
 // main = review count or the check, extra = "· <lessons>" or "".
@@ -441,6 +452,263 @@ function levelProgress(subjectsJson, assignmentsJson, level) {
   }
 }
 
+// ---------- Statistics ----------
+// Lessons per day and level pace, from data WaniKani keeps itself, so every
+// machine shows the same numbers and nothing is stored on disk. Reviews per
+// day are left out: the API no longer returns review records.
+var DAY_MS = 24 * HOUR_MS
+var STATS_MAX_AGE_MS = 10 * MINUTE_MS    // the stats page refetches at most this often
+var LESSON_WINDOWS = [7, 30]             // days averaged, ending yesterday
+var PACE_LEVELS = 10                     // recent passed levels in the typical duration
+var MAX_LEVEL_PROGRESSIONS = 200         // resets can repeat levels
+var MAX_PAGES = 20                       // 20 × 500 covers every WaniKani subject
+var PAGE_SIZE = 500
+var MAX_PAGE_URL_CHARS = 1000
+
+// An item started within the last 30 days was updated in that time too,
+// and can't be past Master yet (Enlightened takes about 54 days).
+var RECENT_START_STAGES = "1,2,3,4,5,6,7"
+
+// The local midnight `days` days before `dayStart` (calendar days, so DST
+// changes don't shift it).
+function daysBefore(dayStart, days) {
+  var d = new Date(dayStart)
+  d.setDate(d.getDate() - days)
+  return d.getTime()
+}
+
+function recentStartsPath(now) {
+  var since = daysBefore(startOfDay(now), LESSON_WINDOWS[LESSON_WINDOWS.length - 1])
+  return "/assignments?srs_stages=" + RECENT_START_STAGES + "&updated_after=" + new Date(since).toISOString()
+}
+
+// The path of a collection's next page, or null. Only pages of the fixed
+// API base are followed.
+function nextPagePath(json) {
+  var url = json && json.pages ? json.pages.next_url : null
+  if (typeof url !== "string" || url.length > MAX_PAGE_URL_CHARS) return null
+  if (url.indexOf(API_BASE + "/") !== 0) return null
+  var path = url.slice(API_BASE.length)
+  return /^\/[A-Za-z0-9_\/?&=,.:%+-]*$/.test(path) ? path : null
+}
+
+// Lessons started today, and the average per day over each window in
+// LESSON_WINDOWS (full days, ending yesterday). A window that reaches back
+// before the account's first level counts only the days since then; null
+// when it has no full day yet.
+// `assignments`: the resources from recentStartsPath, all pages.
+function lessonPace(assignments, now, accountStart) {
+  var today = startOfDay(now)
+  var starts = []
+  list(assignments, MAX_PAGES * PAGE_SIZE).forEach(function(resource) {
+    var time = timeOf(dataOf(resource).started_at)
+    if (time !== null) starts.push(time)
+  })
+  function countBetween(from, to) {
+    return starts.filter(function(t) { return t >= from && t < to }).length
+  }
+  var firstDay = typeof accountStart === "number" ? startOfDay(accountStart) : null
+  var averages = LESSON_WINDOWS.map(function(days) {
+    var from = Math.max(daysBefore(today, days), firstDay === null ? -Infinity : firstDay)
+    var fullDays = Math.round((today - from) / DAY_MS)
+    return { days: days, perDay: fullDays > 0 ? countBetween(from, today) / fullDays : null }
+  })
+  return { today: clampInt(countBetween(today, Infinity), 0, MAX_COUNT), averages: averages }
+}
+
+// /level_progressions → how long levels take. `typical` is the median of
+// the last PACE_LEVELS passed levels (unlock to pass, in ms), so one slow
+// month doesn't dominate; null before the first level is passed.
+// Abandoned progressions (from a reset) are skipped.
+function levelPace(json, currentLevel) {
+  var progressions = []
+  list(json && json.data, MAX_LEVEL_PROGRESSIONS).forEach(function(resource) {
+    var p = dataOf(resource)
+    if (p.abandoned_at) return
+    var level = clampInt(p.level, 0, MAX_LEVEL)
+    var unlocked = timeOf(p.unlocked_at)
+    if (!level || unlocked === null) return
+    progressions.push({ level: level, unlocked: unlocked, passed: timeOf(p.passed_at) })
+  })
+  progressions.sort(function(a, b) { return a.level - b.level || a.unlocked - b.unlocked })
+
+  var durations = progressions
+    .filter(function(p) { return p.passed !== null && p.passed > p.unlocked })
+    .map(function(p) { return p.passed - p.unlocked })
+    .slice(-PACE_LEVELS)
+  var sorted = durations.slice().sort(function(a, b) { return a - b })
+  var mid = Math.floor(sorted.length / 2)
+  var typical = sorted.length === 0 ? null
+    : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+
+  var current = progressions.filter(function(p) { return p.level === currentLevel })
+  var currentUnlocked = current.length ? current[current.length - 1].unlocked : null
+  var starts = progressions.map(function(p) { return p.unlocked })
+  return {
+    typical: typical,
+    sample: durations.length,
+    level: clampInt(currentLevel, 0, MAX_LEVEL),
+    currentUnlocked: currentUnlocked,
+    accountStart: starts.length ? Math.min.apply(null, starts) : null,
+    // Every level reached, in order, for the timeline.
+    history: progressions
+      .map(function(p) { return { level: p.level, at: p.unlocked } })
+      .sort(function(a, b) { return a.at - b.at })
+  }
+}
+
+// ---------- Projections ----------
+// Items (radicals, kanji and vocabulary, hidden ones left out) per level,
+// index 0 = level 1. From /subjects in December 2026: fetching it live
+// would take about 11 MB in pages over MAX_RESPONSE_CHARS, and WaniKani
+// rarely moves items between levels.
+var ITEMS_PER_LEVEL = [
+  80, 147, 130, 191, 213, 183, 181, 181, 203, 213,
+  192, 201, 178, 170, 175, 173, 168, 165, 160, 161,
+  154, 177, 163, 185, 167, 170, 145, 173, 163, 154,
+  159, 163, 157, 157, 161, 155, 161, 158, 151, 175,
+  147, 143, 147, 139, 141, 141, 141, 143, 146, 135,
+  123, 141, 145, 153, 120, 130, 133, 118, 115, 111
+]
+
+// The shortest a level can take: its radicals, then the kanji they unlock,
+// each need about 3.4 days to reach Guru.
+var MIN_LEVEL_DAYS = 7
+var MAX_LESSONS_PER_DAY = 200
+
+function itemsInLevel(level) {
+  return ITEMS_PER_LEVEL[clampInt(level, 1, MAX_LEVEL) - 1]
+}
+
+// How long a level takes when lessons are the bottleneck: all its items at
+// `perDay`, but never less than MIN_LEVEL_DAYS.
+function levelMsAtRate(level, perDay) {
+  return Math.max(MIN_LEVEL_DAYS, itemsInLevel(level) / Math.max(0.1, perDay)) * DAY_MS
+}
+
+// When `target` is reached if level L takes durationOf(L) ms: what's left
+// of the current level, then each level after it. Returns
+// { level, ms, at, path: [{ level, at }] } (path: when each level is
+// reached), or null without a current level or once the target is reached.
+function projectLevels(pace, target, now, durationOf) {
+  if (!pace || !pace.level) return null
+  var goal = clampInt(target, 1, MAX_LEVEL)
+  if (goal <= pace.level) return null
+  var elapsed = pace.currentUnlocked === null ? 0 : Math.max(0, now - pace.currentUnlocked)
+  var at = now + Math.max(0, durationOf(pace.level) - elapsed)
+  var path = [{ level: pace.level + 1, at: at }]
+  for (var level = pace.level + 1; level < goal; level++) {
+    at += durationOf(level)
+    path.push({ level: level + 1, at: at })
+  }
+  return { level: goal, ms: at - now, at: at, path: path }
+}
+
+// At the typical level duration so far; null before a level was passed.
+function historyProjection(pace, target, now) {
+  if (!pace || pace.typical === null) return null
+  return projectLevels(pace, target, now, function() { return pace.typical })
+}
+
+// At `perDay` lessons a day. `srsLimited`: some level would go faster
+// than WaniKani's review intervals allow, so more lessons wouldn't help
+// there.
+function rateProjection(pace, target, now, perDay) {
+  var projection = projectLevels(pace, target, now, function(level) { return levelMsAtRate(level, perDay) })
+  if (!projection) return null
+  var limited = false
+  for (var level = pace.level; level < projection.level; level++) {
+    if (itemsInLevel(level) / perDay < MIN_LEVEL_DAYS) limited = true
+  }
+  projection.srsLimited = limited
+  return projection
+}
+
+// The fewest lessons a day that keep every level up to `target` at the
+// fastest pace (more only adds reviews), rounded up.
+function fastestRate(pace, target) {
+  if (!pace || !pace.level) return null
+  var most = 0
+  for (var level = pace.level; level < clampInt(target, 1, MAX_LEVEL); level++) most = Math.max(most, itemsInLevel(level))
+  return most > 0 ? Math.ceil(most / MIN_LEVEL_DAYS) : null
+}
+
+// The 7-day average, else the 30-day one, rounded, as the starting point
+// for "what if" (at least 1).
+function currentRate(lessons) {
+  var averages = lessons && lessons.averages ? lessons.averages : []
+  for (var i = 0; i < averages.length; i++) {
+    if (averages[i].perDay !== null && averages[i].perDay > 0) return clampInt(Math.round(averages[i].perDay), 1, MAX_LESSONS_PER_DAY)
+  }
+  return 1
+}
+
+// ---------- Level timeline ----------
+// The time span the timeline shows: from the first level to the end of
+// the furthest projection (or now).
+function timelineRange(history, paths, now) {
+  var times = [now]
+  list(history, MAX_LEVEL_PROGRESSIONS).forEach(function(p) { if (p && typeof p.at === "number") times.push(p.at) })
+  list(paths, 10).forEach(function(path) {
+    list(path, MAX_LEVEL).forEach(function(p) { if (p && typeof p.at === "number") times.push(p.at) })
+  })
+  var from = Math.min.apply(null, times)
+  var to = Math.max.apply(null, times)
+  return { from: from, to: Math.max(to, from + DAY_MS) }
+}
+
+// New Year's days inside the range, thinned to at most `max` labels.
+function yearTicks(from, to, max) {
+  var limit = max || 6
+  var ticks = []
+  for (var year = new Date(from).getFullYear() + 1; ; year++) {
+    var t = new Date(year, 0, 1).getTime()
+    if (t >= to) break
+    ticks.push(t)
+  }
+  var every = Math.ceil(ticks.length / limit)
+  return ticks.filter(function(t, i) { return i % every === 0 })
+}
+
+// A step line's corners: the level stays flat until the next one is
+// reached, then jumps. `start` is where it begins ({ level, at }); the line
+// ends flat at `endAt` when that's later than the last step.
+function stepPoints(start, steps, endAt) {
+  var points = [{ at: start.at, level: start.level }]
+  var level = start.level
+  list(steps, MAX_LEVEL_PROGRESSIONS).forEach(function(step) {
+    points.push({ at: step.at, level: level })
+    points.push({ at: step.at, level: step.level })
+    level = step.level
+  })
+  var last = points[points.length - 1]
+  if (typeof endAt === "number" && endAt > last.at) points.push({ at: endAt, level: level })
+  return points
+}
+
+// The level reached by `time` on a list of { level, at } steps (in time
+// order), or 0 before the first.
+function levelAt(steps, time) {
+  var level = 0
+  list(steps, MAX_LEVEL_PROGRESSIONS).forEach(function(step) {
+    if (step && step.at <= time) level = step.level
+  })
+  return level
+}
+
+// A span rounded to the unit people would say: days under two months,
+// months under two years, then years. Whole numbers, for plural forms.
+var DAYS_PER_MONTH = 30.44
+var DAYS_PER_YEAR = 365.25
+
+function roughDuration(ms) {
+  var days = Math.max(1, Math.round(ms / DAY_MS))
+  if (days < 60) return { unit: "days", value: days }
+  var months = Math.round(days / DAYS_PER_MONTH)
+  if (months < 24) return { unit: "months", value: months }
+  return { unit: "years", value: Math.round(days / DAYS_PER_YEAR) }
+}
+
 // Coarse state for coloring a kanji tile.
 function itemState(item) {
   if (!item || item.stage < 0) return "locked"
@@ -475,7 +743,7 @@ function clockText(value) {
 // apiToken, which only goes through the popup's validated token flow.
 var IPC_SETTING_KEYS = [
   "refreshMinutes", "showLessons", "dailyLessonLimit", "hideWhenIdle", "highlightThreshold",
-  "reminderEnabled", "reminderTime", "reminderMinReviews"
+  "reminderEnabled", "reminderTime", "reminderMinReviews", "statsTargetLevel"
 ]
 
 function ipcSettingAllowed(key) {

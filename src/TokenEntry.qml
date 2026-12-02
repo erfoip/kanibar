@@ -103,19 +103,19 @@ Column {
   Row {
     spacing: Style.space(12)
 
-    LinkText {
+    ActionButton {
       text: entry.l10n.t("token.get")
       foreground: entry.foreground
       fontFamily: entry.fontFamily
-      onActivated: entry.getTokenRequested()
+      onClicked: entry.getTokenRequested()
     }
-    LinkText {
+    ActionButton {
       // Hidden once saving has begun: the replacement can't be undone then.
       visible: entry.editing && entry.canCancel
       text: entry.l10n.t("token.cancel")
       foreground: entry.foreground
       fontFamily: entry.fontFamily
-      onActivated: entry.cancelRequested()
+      onClicked: entry.cancelRequested()
     }
   }
 

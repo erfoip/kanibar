@@ -180,13 +180,14 @@ Column {
   }
   Row {
     spacing: Style.space(12)
-    LinkText {
+    ActionButton {
       text: page.l10n.t("settings.testNotification")
       foreground: page.foreground
       fontFamily: page.fontFamily
-      onActivated: page.testNotificationRequested()
+      onClicked: page.testNotificationRequested()
     }
     CaptionText {
+      anchors.verticalCenter: parent.verticalCenter
       visible: page.reminderEnabled && page.reminderSentToday
       text: page.l10n.t("settings.sentToday")
       foreground: page.foreground
@@ -209,20 +210,21 @@ Column {
   }
   Row {
     spacing: Style.space(12)
-    LinkText {
+    ActionButton {
       text: page.l10n.t("settings.changeToken")
       foreground: page.foreground
       fontFamily: page.fontFamily
-      onActivated: page.changeTokenRequested()
+      onClicked: page.changeTokenRequested()
     }
-    LinkText {
+    ActionButton {
       // Also offered after an unconfirmed Disconnect, even with no token
       // active any more, since that's the way to finish it.
       visible: page.hasStoredToken || page.disconnectIncomplete
       text: page.disconnectIncomplete ? page.l10n.t("settings.retryDisconnect") : page.l10n.t("settings.disconnect")
-      foreground: page.foreground
+      // Removes the token: drawn in the urgent color.
+      foreground: Commons.Color.urgent
       fontFamily: page.fontFamily
-      onActivated: page.disconnectRequested()
+      onClicked: page.disconnectRequested()
     }
   }
   PlainText {

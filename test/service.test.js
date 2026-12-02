@@ -98,6 +98,7 @@ ShellRoot {
       log("background", { attached: service.attached, backgroundRefresh: service.backgroundRefresh, reminderActive: service.reminder.active })
       log("keyringAvailable", service.keyringAvailable)
       log("lessons", { today: service.lessons, unlocked: service.counts ? service.counts.lessonsUnlocked : null })
+      log("stats", { lessonPace: service.lessonPace !== null, levelPace: service.levelPace !== null, loading: service.statsLoading, error: service.statsError })
       Qt.quit()
     }
   }
@@ -235,4 +236,28 @@ test("control: without a limit, no extra request and every unlocked lesson count
   const r = run(``, 2500, 800, { settings: { refreshMinutes: 0, reminderEnabled: false } })
   assert.equal(r.curlCalls.filter(c => c.includes("/v2/assignments")).length, 0, r.curlCalls.join("\n"))
   assert.deepEqual(r.lessons, { today: 20, unlocked: 20 })
+})
+
+// ---------- Statistics ----------
+
+test("The stats page fetches level progressions and recent lessons, once while fresh", { skip }, () => {
+  const r = run(`
+    service.refreshStats(false)
+    service.refreshStats(false)
+  `, 5000, 2800)
+  const progressions = r.curlCalls.filter(c => c.includes("/v2/level_progressions"))
+  const starts = r.curlCalls.filter(c => c.includes("/v2/assignments?srs_stages=1,2,3,4,5,6,7&updated_after="))
+  assert.equal(progressions.length, 1, r.curlCalls.join("\n"))
+  assert.equal(starts.length, 1, r.curlCalls.join("\n"))
+  assert.deepEqual(r.stats, { lessonPace: true, levelPace: true, loading: false, error: null })
+})
+
+test("Removing the last widget while stats load keeps nothing", { skip }, () => {
+  const r = run(`
+    service.refreshStats(false)
+    service.detach(screenA)
+    service.detach(screenB)
+  `, 4000, 2800)
+  assert.deepEqual(r.stats, { lessonPace: false, levelPace: false, loading: false, error: null })
+  assert.equal(r.curlCalls.filter(c => c.includes("/v2/assignments")).length, 0, r.curlCalls.join("\n"))
 })
