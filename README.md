@@ -5,7 +5,7 @@
 kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and lessons in the bar. Click it for a popup with your reviews and lessons, your current level's radicals, kanji and vocabulary, and your pace toward a goal level. It can also remind you in the evening if your reviews aren't done yet.
 
 <p align="center">
-  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/popup.png" alt="kanibar popup with review and lesson counts, level kanji progress, SRS stages and 24-hour forecast" width="360">
+  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-tabs.png" alt="The kanibar popup's three tabs: Reviews with review and lesson counts and the 24-hour forecast, Level 24 with radicals, kanji and vocabulary by stage, and Goal with the projected date for level 60, a level timeline, lessons per day and SRS stages" width="760">
 </p>
 
 ## Features
@@ -13,7 +13,7 @@ kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and l
 - **Bar pill:** reviews waiting right now, plus available lessons (`鰐 49 · 69`), optionally capped at your WaniKani daily lesson limit.
 - **Popup**, in three tabs:
   - **Reviews**, what to do now: review and lesson counts, each with a link that opens your reviews or lessons on wanikani.com, and the 24-hour review forecast.
-  - **Level 28** (your current level): radicals, kanji and vocabulary split by stage, how close you are to leveling up, and every item on request.
+  - **Level 24** (named after your current level): radicals, kanji and vocabulary split by stage, how close you are to leveling up, and every item on request.
   - **Goal**, where you're heading: when you'll reach a target level at a given number of lessons a day, a level timeline, lessons per day, and your SRS stages (Apprentice / Guru / Master / Enlightened / Burned).
 - **Done state:** once your reviews are cleared, the count turns into an accent-colored check.
 - **Daily reminder:** an optional notification at a time you choose, sent only if reviews are still waiting.
@@ -48,7 +48,7 @@ Prefer `centerBegin` or `centerEnd` for a spot next to the clock. A widget added
 On first launch the pill shows `鰐 —`. Click it, and the popup asks for a token:
 
 <p align="center">
-  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/token.png" alt="Token entry in the kanibar popup" width="360">
+  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-token.png" alt="Token entry in the kanibar popup" width="360">
 </p>
 
 1. Click **Get a token ↗** or go to [wanikani.com/settings/personal_access_tokens](https://www.wanikani.com/settings/personal_access_tokens).
@@ -83,30 +83,32 @@ The counts refresh in the background on an interval (see `refreshMinutes`), and 
 
 ### The popup
 
-The popup has three tabs right under its header, each named after what it shows: **Reviews**, what to do now; **Level 28** (always your current level); and **Goal**, where you're heading. Nothing appears on more than one of them. The open tab has an accent underline, and the popup always opens on Reviews. The header itself shows your username. The **gear** in the header opens the settings; there, the **←** arrow (or Escape) goes back to the tab you came from.
+The popup has three tabs right under its header, each named after what it shows: **Reviews**, what to do now; **Level 24** (named after your current level); and **Goal**, where you're heading. Nothing appears on more than one of them. The open tab has an accent underline, and the popup always opens on Reviews. The header itself shows your username. The **gear** in the header opens the settings; there, the **←** arrow (or Escape) goes back to the tab you came from.
 
 #### Reviews
 
 - **Reviews / Lessons:** the same counts as the pill. With a [daily lesson limit](#dailylessonlimit-daily-lessons-0--no-limit) set, the Lessons tile also notes how many lessons are unlocked in total (e.g. *69 unlocked*); WaniKani's Lesson Picker still offers those. When there's something to do, the tile shows **Start reviews ↗** or **Start lessons ↗** and opens that session in your browser. Once your reviews are cleared, the Reviews tile changes to **All done**, with an accent border and the time until your next reviews:
 
-  <p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/done.png" alt="kanibar with all reviews done: check mark in the bar and an All done tile" width="360"></p>
+  <p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-done.png" alt="kanibar with all reviews done: a check mark in the bar pill and an All done tile with the time until the next reviews" width="360"></p>
 
 - **Next 24 hours:** reviews unlocking each hour (hover a bar for the exact count).
 - **Footer:** when the data was last updated, in your Omarchy language's time format.
 
 #### Level
 
-Click **Level 28** (or run the `level` command) for your current level, with how many days you've been on it:
+Click the **Level** tab, named after your current level (e.g. **Level 24**), or run the `level` command. It shows how many days you've been on the level and:
 
 - **Radicals**, **Kanji** and **Vocabulary**, each as a bar split by stage: **Guru+** (passed) in the accent color, **Apprentice** in gray, **in lessons** in a pale accent, and **locked** as the bare track. Hover a bar for the exact counts. Each line also says how many have reached Guru.
 - **Kanji** decide your level-up: the tick marks WaniKani's threshold, **90% of the level's kanji at Guru**, and the line says how many are still needed. Radicals unlock the rest of the kanji; vocabulary doesn't count toward leveling up.
 - **Click a type's name** to see its items, one type at a time: radicals and kanji as a grid, vocabulary as a list of words that scrolls once it's long. Tiles follow the bar's colors (filled at Guru, gray in Apprentice, outlined in the accent while waiting in lessons, faded while locked). Hover one for its meaning and exact stage (e.g. *Apprentice 3*). A radical that WaniKani only has as an image shows its meaning instead.
 
+<p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-level-kanji.png" alt="The Level tab with Kanji opened: a grid of the level's kanji tinted by stage, under bars for radicals, kanji and vocabulary" width="360"></p>
+
 #### Goal
 
 Click **Goal** (or run the `goal` command). The tab answers one question first, and keeps the rest a click away:
 
-- **When you'll reach your target level:** the month in large type (e.g. *October 2028*), with how long that is and at how many lessons a day.
+- **When you'll reach your target level:** the month in large type (e.g. *February 2028*), with how long that is and at how many lessons a day.
 - **Target** and **Per day:** change either to see a different answer. *Per day* starts at your 7-day average each time the popup opens and isn't saved, so you can try out paces freely.
 - **Level timeline:** the levels you've reached as a solid line, then the projection at your chosen lessons a day, dashed, with a mark for today. Hover it to see the month and level at any point, including where the projection puts you.
 - **SRS stages:** how many items you have in each stage group across your whole account.
@@ -117,6 +119,8 @@ Click **Goal** (or run the `goal` command). The tab answers one question first, 
 - **At your history:** when you'd reach the target if every remaining level took your typical time: the median of your last 10 passed levels, from unlock to level-up (so one slow month doesn't skew it; levels you left with a reset don't count). It's also drawn on the timeline, dotted, with a legend.
 - **Fastest possible:** the fewest lessons a day that reach the fastest pace WaniKani's review intervals allow (at least 7 days a level), and when that would get you there. Past that, more lessons only add reviews; if your *Per day* is already there, it says so.
 - **How it's worked out:** at a given number of lessons a day, each level takes as long as its items need at that rate, but never less than 7 days. That assumes you keep up with your reviews and do each level's lessons before moving on. How many items each level has comes from a table built into kanibar (WaniKani's levels as of December 2026): fetching it live would take about 11 MB.
+
+<p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-goal-details.png" alt="The Goal tab with details shown: the projection at your typical level time, the fastest possible pace and how the projection is worked out" width="360"></p>
 
 If your subscription ends before the target (free accounts stop at level 3), the tab says so under the date.
 
@@ -131,7 +135,7 @@ Level and Goal load their data only once you open one of them: your progress on 
 Click the **gear** in the popup header to open the settings page. Escape or the **←** arrow goes back. Every change takes effect immediately.
 
 <p align="center">
-  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/settings.png" alt="kanibar settings page" width="360">
+  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-settings.png" alt="kanibar settings page: bar, appearance, daily reminder and account" width="360">
 </p>
 
 Settings are stored in this widget's entry in `~/.config/omarchy/shell.json`. Anything you don't change keeps its default, so you can also edit that file by hand or use [`setSetting`](#command-line-and-keybindings).
@@ -178,12 +182,14 @@ Puts a faint Japanese pattern behind the whole popup, up to its border and aroun
 | `asanoha` | **Hemp leaf:** a lattice of six-pointed stars |
 | `shippo` | **Circles:** interlocking rings, the "seven treasures" |
 
+<p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-patterns.png" alt="The four background patterns in different Omarchy themes: cherry blossoms in Catppuccin Latte, waves in Nord, hemp leaf in Kanagawa and circles in Rosé Pine" width="560"></p>
+
 Everything is drawn from your Omarchy theme's colors, so it follows theme switches, light or dark. The lines use the theme's foreground and the branch too; the blossoms use the theme's `magenta` when it's actually pink, red or violet, and its accent color otherwise (some themes use that slot for teal). Each pattern is kept to a few percent of opacity, and the busier lattices fainter still, so text, numbers and bars stay as readable as without it. The patterns are drawn in code, with no images and no requests, and repainted only when the popup's size, the pattern or the theme changes.
 
 ### Daily reminder
 
 <p align="center">
-  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/notification.png" alt="kanibar reminder notification: 49 WaniKani reviews waiting, with a Start reviews button" width="420">
+  <img src="https://github.com/erfoip/kanibar/releases/download/screenshots/v0.7.0-notification.png" alt="kanibar reminder notification: 47 WaniKani reviews waiting, 10 lessons available too, with a Start reviews button" width="420">
 </p>
 
 #### `reminderEnabled`: Remind me if reviews are waiting
@@ -316,6 +322,8 @@ omarchy plugin validate "$PWD/kanibar"             # manifest schema
 qmllint -I "$OMARCHY_PATH/shell" kanibar/src/*.qml
 omarchy restart shell                              # QML hot reload is unreliable
 ```
+
+README screenshots aren't kept in the repository, so clones stay small: they're assets of the [`screenshots` release](https://github.com/erfoip/kanibar/releases/tag/screenshots), named after the version they show (`v0.7.0-tabs.png`), so an older README keeps its own images. They're taken from a fixture account, not a real one.
 
 | File | Contents |
 |---|---|
