@@ -43,6 +43,31 @@ Item {
 
   function detach(widget) {
     service.attachedWidgets = service.attachedWidgets.filter(function(w) { return w !== widget })
+    service.setDetailViewer(widget, false)
+  }
+
+  // The screens with a Level or Goal tab open (Panel.wantsDetails). Those
+  // tabs' requests (details, pace) start only while one is, and once the
+  // last one closes, a fetch still running stops: no further pages, and
+  // results that arrive anyway are dropped. Bumping detailsEpoch is what
+  // invalidates them, the same way attachEpoch does for widgets.
+  property var detailViewers: []
+  readonly property bool detailsWanted: detailViewers.length > 0
+  property int detailsEpoch: 0
+
+  function setDetailViewer(widget, viewing) {
+    var others = service.detailViewers.filter(function(w) { return w !== widget })
+    service.detailViewers = viewing ? others.concat([widget]) : others
+  }
+
+  function stillWanted(epoch, detailsEpoch) {
+    return service.stillAttached(epoch) && service.detailsWanted && detailsEpoch === service.detailsEpoch
+  }
+
+  onDetailsWantedChanged: if (!detailsWanted) {
+    service.detailsEpoch++
+    service.detailsLoading = false
+    service.statsLoading = false
   }
 
   function setting(name, fallback) {
@@ -137,7 +162,7 @@ Item {
   signal disconnected()
 
   // ---------- Data ----------
-  // `withDetails`: a popup is open, so also fetch its SRS and level details.
+  // `withDetails`: a Level or Goal tab is open, so also fetch its details.
   function refresh(withDetails) {
     if (!service.attached) return
     if (!service.hasToken) {
@@ -188,11 +213,11 @@ Item {
 
   // Every page of a collection, up to Model.MAX_PAGES, then
   // callback(status, resources). Stops when the last widget detaches.
-  function getPages(path, epoch, callback) {
+  function getPages(path, epoch, detailsEpoch, callback) {
     var resources = []
     function step(pagePath, page) {
       apiClient.get(pagePath, function(status, json) {
-        if (!service.stillAttached(epoch)) return
+        if (!service.stillWanted(epoch, detailsEpoch)) return
         if (status !== 200) { callback(status, null); return }
         resources = resources.concat(Model.list(json.data, Model.PAGE_SIZE))
         var next = Model.nextPagePath(json)
@@ -204,7 +229,7 @@ Item {
   }
 
   function refreshStats(force) {
-    if (!service.attached) return
+    if (!service.attached || !service.detailsWanted) return
     var level = service.user ? service.user.level : 0
     if (!level || service.statsLoading || !service.hasToken) return
     var fresh = Date.now() - service.statsUpdated < Model.STATS_MAX_AGE_MS
@@ -212,12 +237,13 @@ Item {
 
     service.statsLoading = true
     var epoch = service.attachEpoch
+    var detailsEpoch = service.detailsEpoch
     var now = Date.now()
     apiClient.get("/level_progressions", function(status, json) {
-      if (!service.stillAttached(epoch)) return
+      if (!service.stillWanted(epoch, detailsEpoch)) return
       if (status !== 200) return service.statsFailed(status)
       var pace = Model.levelPace(json, level)
-      service.getPages(Model.recentStartsPath(now), epoch, function(pagesStatus, assignments) {
+      service.getPages(Model.recentStartsPath(now), epoch, detailsEpoch, function(pagesStatus, assignments) {
         if (pagesStatus !== 200) return service.statsFailed(pagesStatus)
         service.levelPace = pace
         service.lessonPace = Model.lessonPace(assignments, now, pace.accountStart)
@@ -236,7 +262,7 @@ Item {
   }
 
   function refreshDetails(force) {
-    if (!service.attached) return
+    if (!service.attached || !service.detailsWanted) return
     var level = service.user ? service.user.level : 0
     if (!level || service.detailsLoading || !service.hasToken) return
     var fresh = Date.now() - service.detailsUpdated < Model.DETAILS_MAX_AGE_MS
@@ -244,6 +270,7 @@ Item {
 
     service.detailsLoading = true
     var epoch = service.attachEpoch
+    var detailsEpoch = service.detailsEpoch
     var groups = Model.SRS_GROUPS
     var paths = groups.map(function(group) { return "/assignments?srs_stages=" + group.stages })
     paths.push("/assignments?levels=" + level)
@@ -251,7 +278,7 @@ Item {
     if (needSubjects) paths.push("/subjects?hidden=false&levels=" + level)
 
     apiClient.getAll(paths, function(results) {
-      if (!service.stillAttached(epoch)) return
+      if (!service.stillWanted(epoch, detailsEpoch)) return
       service.detailsLoading = false
       // Keep the previous numbers visible when anything failed.
       if (results.some(function(r) { return r.status !== 200 })) return
@@ -274,7 +301,8 @@ Item {
     service.tokenRejected = false
     service.tokenMalformed = false
     service.error = null
-    service.refresh(true)
+    // Details only if a Level or Goal tab is already open somewhere.
+    service.refresh(service.detailsWanted)
   }
 
   // Clears everything that belongs to the active token's account, including

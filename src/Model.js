@@ -151,6 +151,15 @@ function count(entry) {
   return entry && Array.isArray(entry.subject_ids) ? clampInt(entry.subject_ids.length, 0, MAX_COUNT) : 0
 }
 
+// The largest time a Date can hold, in ms either side of 1970 (ECMAScript
+// TimeClip). Anything outside is NaN as a Date, so every time used for a
+// date or a loop bound is checked against it.
+var MAX_TIME = 8.64e15
+
+function validTime(t) {
+  return typeof t === "number" && isFinite(t) && Math.abs(t) <= MAX_TIME
+}
+
 function timeOf(value) {
   if (typeof value !== "string" || value.length > MAX_TIMESTAMP_CHARS) return null
   var t = Date.parse(value)
@@ -501,6 +510,7 @@ var DAY_MS = 24 * HOUR_MS
 var STATS_MAX_AGE_MS = 10 * MINUTE_MS    // pace data refetches at most this often
 var LESSON_WINDOWS = [7, 30]             // days averaged, ending yesterday
 var PACE_LEVELS = 10                     // recent passed levels in the typical duration
+var MAX_LEVEL_DURATION = 10 * 365 * DAY_MS  // longer than this is an anomaly, not a pace
 var MAX_LEVEL_PROGRESSIONS = 200         // resets can repeat levels
 var MAX_PAGES = 20                       // 20 × 500 covers every WaniKani subject
 var PAGE_SIZE = 500
@@ -576,6 +586,7 @@ function levelPace(json, currentLevel) {
   var durations = progressions
     .filter(function(p) { return p.passed !== null && p.passed > p.unlocked })
     .map(function(p) { return p.passed - p.unlocked })
+    .filter(function(ms) { return ms <= MAX_LEVEL_DURATION })
     .slice(-PACE_LEVELS)
   var sorted = durations.slice().sort(function(a, b) { return a - b })
   var mid = Math.floor(sorted.length / 2)
@@ -631,17 +642,25 @@ function levelMsAtRate(level, perDay) {
 // of the current level, then each level after it. Returns
 // { level, ms, at, path: [{ level, at }] } (path: when each level is
 // reached), or null without a current level or once the target is reached.
+// null as well when a level's duration isn't a sane number, or the path
+// would leave the range a Date can hold (an anomalous date from the API).
 function projectLevels(pace, target, now, durationOf) {
-  if (!pace || !pace.level) return null
+  if (!pace || !pace.level || !validTime(now)) return null
   var goal = clampInt(target, 1, MAX_LEVEL)
   if (goal <= pace.level) return null
   var elapsed = pace.currentUnlocked === null ? 0 : Math.max(0, now - pace.currentUnlocked)
-  var at = now + Math.max(0, durationOf(pace.level) - elapsed)
+  var first = durationOf(pace.level)
+  if (!(first >= 0) || !validTime(first)) return null
+  var at = now + Math.max(0, first - elapsed)
   var path = [{ level: pace.level + 1, at: at }]
   for (var level = pace.level + 1; level < goal; level++) {
-    at += durationOf(level)
+    var ms = durationOf(level)
+    if (!(ms >= 0) || !validTime(ms)) return null
+    at += ms
+    if (!validTime(at)) return null
     path.push({ level: level + 1, at: at })
   }
+  if (!validTime(at)) return null
   return { level: goal, ms: at - now, at: at, path: path }
 }
 
@@ -687,28 +706,49 @@ function currentRate(lessons) {
 // ---------- Level timeline ----------
 // The time span the timeline shows: from the first level to the end of
 // the furthest projection (or now).
+// Times a Date can't hold are left out.
 function timelineRange(history, paths, now) {
-  var times = [now]
-  list(history, MAX_LEVEL_PROGRESSIONS).forEach(function(p) { if (p && typeof p.at === "number") times.push(p.at) })
+  var times = validTime(now) ? [now] : [0]
+  list(history, MAX_LEVEL_PROGRESSIONS).forEach(function(p) { if (p && validTime(p.at)) times.push(p.at) })
   list(paths, 10).forEach(function(path) {
-    list(path, MAX_LEVEL).forEach(function(p) { if (p && typeof p.at === "number") times.push(p.at) })
+    list(path, MAX_LEVEL).forEach(function(p) { if (p && validTime(p.at)) times.push(p.at) })
   })
   var from = Math.min.apply(null, times)
   var to = Math.max.apply(null, times)
   return { from: from, to: Math.max(to, from + DAY_MS) }
 }
 
-// New Year's days inside the range, thinned to at most `max` labels.
+var MAX_YEAR_TICKS = 12
+
+// Local midnight on New Year's day of `year` (setFullYear, so years 0–99
+// aren't read as 1900–1999), or NaN outside the Date range.
+function newYear(year) {
+  var d = new Date(0)
+  d.setFullYear(year, 0, 1)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+// New Year's days inside the range, every n-th year so there are at most
+// `max` labels. Computed directly, never by walking the years: the work
+// stays bounded however wide the range is, and a range a Date can't hold
+// gives no labels.
 function yearTicks(from, to, max) {
-  var limit = max || 6
+  var limit = Math.max(1, Math.min(MAX_YEAR_TICKS, Math.floor(max) || 6))
+  if (!validTime(from) || !validTime(to) || to <= from) return []
+  var first = new Date(from).getFullYear() + 1
+  var last = new Date(to).getFullYear()
+  if (!(newYear(last) < to)) last--
+  if (last < first) return []
+  var every = Math.ceil((last - first + 1) / limit)
   var ticks = []
-  for (var year = new Date(from).getFullYear() + 1; ; year++) {
-    var t = new Date(year, 0, 1).getTime()
-    if (t >= to) break
-    ticks.push(t)
+  for (var i = 0; i < limit; i++) {
+    var year = first + i * every
+    if (year > last) break
+    var t = newYear(year)
+    if (validTime(t)) ticks.push(t)
   }
-  var every = Math.ceil(ticks.length / limit)
-  return ticks.filter(function(t, i) { return i % every === 0 })
+  return ticks
 }
 
 // A step line's corners: the level stays flat until the next one is

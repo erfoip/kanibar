@@ -27,7 +27,9 @@ const skip = !hasQs ? "Quickshell (qs) is not installed" : !hasOmarchy ? "Omarch
 // token), keyringDown (see fake-keyring.js).
 // reminderHandled: today's reminder already marked done (the default, so an
 // enabled reminder isn't due and tests never notify by accident).
-function run(script, waitMs, startMs = 800, { settings = { refreshMinutes: 0, reminderEnabled: false }, tokenFile = true, reminderHandled = true, keyringDown = null } = {}) {
+// pagedStats: the recent-lessons request (the stats page's second step)
+// always has a next page, so a fetch that isn't stopped keeps paging.
+function run(script, waitMs, startMs = 800, { settings = { refreshMinutes: 0, reminderEnabled: false }, tokenFile = true, reminderHandled = true, keyringDown = null, pagedStats = false } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "kanibar-service-"))
   const config = path.join(base, "config")
   fs.mkdirSync(config, { recursive: true })
@@ -51,6 +53,12 @@ function run(script, waitMs, startMs = 800, { settings = { refreshMinutes: 0, re
 cat > /dev/null
 echo "$*" >> "${calls}"
 sleep 1.5
+case "$*" in
+  *srs_stages=1,2,3,4,5,6,7*) if [ "${pagedStats ? 1 : 0}" = 1 ]; then
+    printf '%s\\n%s' '{"data":[],"pages":{"next_url":"https://api.wanikani.com/v2/assignments?page_after_id=1&srs_stages=1,2,3,4,5,6,7"}}' 200
+    exit 0
+  fi ;;
+esac
 printf '%s\\n%s' '{"data":{"username":"old-account","level":5,"lessons":[{"available_at":"2020-01-01T00:00:00Z","subject_ids":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]}],"reviews":[{"available_at":"2020-01-01T00:00:00Z","subject_ids":[1,2,3]}]}}' 200
 `, { mode: 0o755 })
   // Logs instead of notifying.
@@ -209,12 +217,16 @@ test("Removing the last widget before the reminder response arrives sends nothin
 const details = (r) => r.curlCalls.filter(c => c.includes("/v2/assignments") || c.includes("/v2/subjects")).length
 
 test("control: a popup refresh fetches the detail batch", { skip }, () => {
-  const r = run(`screenA.service.refresh(true)`, 4000, 2800)
+  const r = run(`
+    service.setDetailViewer(screenA, true)
+    screenA.service.refresh(true)
+  `, 4000, 2800)
   assert.equal(details(r), 7, r.curlCalls.join("\n"))
 })
 
 test("Removing the last widget during a popup refresh starts no detail requests", { skip }, () => {
   const r = run(`
+    service.setDetailViewer(screenA, true)
     screenA.service.refresh(true)
     service.detach(screenA)
     service.detach(screenB)
@@ -242,6 +254,7 @@ test("control: without a limit, no extra request and every unlocked lesson count
 
 test("The stats page fetches level progressions and recent lessons, once while fresh", { skip }, () => {
   const r = run(`
+    service.setDetailViewer(screenA, true)
     service.refreshStats(false)
     service.refreshStats(false)
   `, 5000, 2800)
@@ -254,10 +267,54 @@ test("The stats page fetches level progressions and recent lessons, once while f
 
 test("Removing the last widget while stats load keeps nothing", { skip }, () => {
   const r = run(`
+    service.setDetailViewer(screenA, true)
     service.refreshStats(false)
     service.detach(screenA)
     service.detach(screenB)
   `, 4000, 2800)
   assert.deepEqual(r.stats, { lessonPace: false, levelPace: false, loading: false, error: null })
   assert.equal(r.curlCalls.filter(c => c.includes("/v2/assignments")).length, 0, r.curlCalls.join("\n"))
+})
+
+// ---------- Level and Goal requests follow the open tab (audit) ----------
+
+const statsPages = (r) => r.curlCalls.filter(c => c.includes("srs_stages=1,2,3,4,5,6,7")).length
+
+test("control: while a Level or Goal tab stays open, the stats fetch keeps paging", { skip }, () => {
+  const r = run(`
+    service.setDetailViewer(screenA, true)
+    service.refreshStats(true)
+  `, 6500, 2800, { pagedStats: true })
+  assert.ok(statsPages(r) >= 3, "pages: " + statsPages(r) + "\n" + r.curlCalls.join("\n"))
+})
+
+test("Closing the last Level or Goal tab stops a stats fetch from requesting more pages", { skip }, () => {
+  // Level progressions take 1.5 s, then page 1 starts; the tab closes while
+  // page 1 is in flight, so no page 2 may follow.
+  const r = run(`
+    service.setDetailViewer(screenA, true)
+    service.refreshStats(true)
+    var closer = Qt.createQmlObject('import QtQuick; Timer { interval: 2300; running: true }', root)
+    closer.triggered.connect(function() { service.setDetailViewer(screenA, false) })
+  `, 6500, 2800, { pagedStats: true })
+  assert.equal(statsPages(r), 1, r.curlCalls.join("\n"))
+  assert.deepEqual(r.stats, { lessonPace: false, levelPace: false, loading: false, error: null })
+})
+
+test("Stats and details don't start without an open Level or Goal tab", { skip }, () => {
+  const r = run(`
+    service.refreshStats(true)
+    service.refreshDetails(true)
+    service.refresh(true)
+  `, 3500, 2800)
+  assert.equal(r.curlCalls.filter(c => c.includes("/v2/level_progressions") || c.includes("/v2/assignments") || c.includes("/v2/subjects")).length, 0, r.curlCalls.join("\n"))
+})
+
+test("Connecting a token fetches no Level or Goal details", { skip }, () => {
+  const r = run(`
+    screenA.service.tokenSession.startEditing()
+    screenA.service.tokenSession.submit("${NEW}")
+  `, 6000, 2800)
+  assert.equal(r.final.hasToken, true)
+  assert.equal(r.curlCalls.filter(c => c.includes("/v2/assignments") || c.includes("/v2/subjects") || c.includes("/v2/level_progressions")).length, 0, r.curlCalls.join("\n"))
 })

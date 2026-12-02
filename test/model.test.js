@@ -480,3 +480,60 @@ test("levelAt reads a step line at a given time", () => {
   assert.equal(Model.levelAt(steps, day(29)), 30)
   assert.equal(Model.levelAt(null, day(29)), 0)
 })
+
+// ---------- Extreme dates (audit: the year-tick loop never ended) ----------
+
+test("yearTicks does bounded work for any range, and none for invalid ones", () => {
+  const started = Date.now()
+  assert.equal(Model.yearTicks(-Model.MAX_TIME, Model.MAX_TIME).length, 6)
+  assert.ok(Model.yearTicks(-Model.MAX_TIME, Model.MAX_TIME, 1000).length <= Model.MAX_YEAR_TICKS)
+  for (const [from, to] of [[0, 5e17], [NaN, 1], [0, NaN], [0, Infinity], [-Infinity, 0], [10, 5], [5, 5], ["2026", Date.now()]]) {
+    assert.deepEqual(plain(Model.yearTicks(from, to)), [], String([from, to]))
+  }
+  assert.ok(Date.now() - started < 200, "took " + (Date.now() - started) + " ms")
+  // An ordinary range still gets a label every few years.
+  const ticks = Model.yearTicks(new Date(2022, 7, 15).getTime(), new Date(2035, 11, 1).getTime())
+  assert.deepEqual(plain(ticks.map(t => new Date(t).getFullYear())), [2023, 2026, 2029, 2032, 2035])
+  assert.equal(new Date(Model.yearTicks(new Date(50, 5, 1).setFullYear(50), new Date(2000, 0, 2).getTime(), 1)[0]).getFullYear(), 51)
+})
+
+test("timelineRange and projections leave out times a Date can't hold", () => {
+  const now = Date.UTC(2026, 11, 2)
+  const range = Model.timelineRange([{ level: 1, at: 5e17 }, { level: 2, at: NaN }, { level: 3, at: Date.UTC(2026, 0, 1) }],
+                                    [[{ level: 4, at: Infinity }, { level: 5, at: Date.UTC(2027, 0, 1) }]], now)
+  assert.deepEqual(plain(range), { from: Date.UTC(2026, 0, 1), to: Date.UTC(2027, 0, 1) })
+  const pace = { typical: 1e15, sample: 1, level: 2, currentUnlocked: now, accountStart: now, history: [] }
+  assert.equal(Model.historyProjection(pace, 60, now), null)          // 58 × 1e15 ms is past the Date range
+  assert.equal(Model.historyProjection({ ...pace, typical: NaN }, 60, now), null)
+  assert.notEqual(Model.historyProjection({ ...pace, typical: 30 * Model.DAY_MS }, 60, now), null)
+})
+
+test("levelPace ignores a level that supposedly took longer than ten years", () => {
+  const json = { data: [
+    { data: { level: 1, unlocked_at: "2026-01-01T00:00:00Z", passed_at: "+275760-09-13T00:00:00.000Z" } },
+    { data: { level: 2, unlocked_at: "2026-02-01T00:00:00Z", passed_at: "2026-02-11T00:00:00Z" } },
+    { data: { level: 3, unlocked_at: "2026-02-11T00:00:00Z" } }
+  ] }
+  const pace = Model.levelPace(json, 3)
+  assert.equal(pace.typical, 10 * Model.DAY_MS)
+  assert.equal(pace.sample, 1)
+})
+
+test("the audit's extreme level history no longer hangs the timeline", () => {
+  // Run in a child process: a synchronous endless loop can't be timed out
+  // from inside the test runner.
+  const { spawnSync } = require("node:child_process")
+  const script = `
+    const { Model } = require(${JSON.stringify(require.resolve("./load-model"))})
+    const json = { data: [
+      { data: { level: 1, unlocked_at: "2026-01-01T00:00:00Z", passed_at: "+275760-09-13T00:00:00.000Z" } },
+      { data: { level: 2, unlocked_at: "2026-11-01T00:00:00Z" } } ] }
+    const pace = Model.levelPace(json, 2), now = Date.now()
+    const projection = Model.historyProjection(pace, 60, now)
+    const range = Model.timelineRange(pace.history, projection ? [projection.path] : [], now)
+    process.stdout.write(JSON.stringify(Model.yearTicks(range.from, range.to).length))`
+  const result = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 5000 })
+  assert.equal(result.signal, null, "timed out: the year-tick loop didn't end")
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(Number(result.stdout) <= Model.MAX_YEAR_TICKS)
+})

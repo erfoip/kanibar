@@ -144,10 +144,16 @@ Panel {
   // and SRS stages (details), and lesson and level pace (stats). They load
   // once one of those tabs is open and the user (for the level) is known,
   // so a popup that only shows Reviews costs no extra requests.
-  readonly property bool wantsDetails: (showLevel || showGoal) && user !== null
-  onWantsDetailsChanged: if (wantsDetails) {
-    service.refreshDetails(false)
-    service.refreshStats(false)
+  readonly property bool wantsDetails: opened && (showLevel || showGoal) && user !== null
+  onWantsDetailsChanged: {
+    if (!service) return
+    // Tells the service, so a fetch still running stops once no screen has
+    // one of these tabs open (Service.detailViewers).
+    service.setDetailViewer(root, wantsDetails)
+    if (wantsDetails) {
+      service.refreshDetails(false)
+      service.refreshStats(false)
+    }
   }
 
   readonly property var pillParts: {

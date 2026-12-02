@@ -292,6 +292,8 @@ Only English ships so far. Translations are welcome:
   - **Background refresh:** 2 requests (`/summary`, `/user`) every `refreshMinutes` and after each full hour, plus 1 (`/assignments` updated today) while `dailyLessonLimit` is set. You can turn this off.
   - **Level and SRS details** (Level and Goal tabs): 6 more (5 stage counts plus your progress on the current level), only while one of those tabs is open and at most every two minutes. The current level's items (about 450 KB) once more per level.
   - **Lesson and level pace** (Goal tab, and the days on the Level tab): 2 or more (`/level_progressions`, plus one per 500 items for the assignments changed in the last 30 days), only while one of those tabs is open and at most every 10 minutes.
+
+  Level and Goal requests start only while one of those tabs is open on some screen (connecting a token doesn't fetch them either). If you close the tab while a fetch is still running, it stops: no further pages are requested, and answers that arrive anyway are discarded.
   - **Daily reminder:** 1 request.
 
   This is well under WaniKani's limit of 60 requests per minute.
