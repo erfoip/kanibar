@@ -10,7 +10,7 @@ kanibar is an Omarchy shell plugin. It shows your pending WaniKani reviews and l
 
 ## Features
 
-- **Bar pill:** reviews waiting right now, plus available lessons (`鰐 49 · 69`).
+- **Bar pill:** reviews waiting right now, plus available lessons (`鰐 49 · 69`), optionally capped at your WaniKani daily lesson limit.
 - **Popup:**
   - **Review and lesson counts**, each with a link that opens your reviews or lessons on wanikani.com.
   - **Level progress:** every kanji of your current level, colored by SRS state, and a bar showing how close you are to leveling up.
@@ -72,6 +72,8 @@ kanibar checks the token's format, verifies it with WaniKani, and only then save
 | `鰐 !`       | The last request failed. Open the popup for details                 |
 | `鰐 —`       | Not connected yet. Click to add a token                             |
 
+"Available" lessons means every unlocked lesson, unless you set a [daily lesson limit](#dailylessonlimit-daily-lessons-0--no-limit). Then the count is only the lessons left for today. Once you've done today's lessons and your reviews, the pill shows `鰐 ✓`, or hides with `hideWhenIdle`, even when more lessons are unlocked.
+
 | Mouse        | Action                                    |
 |--------------|-------------------------------------------|
 | Left click   | Open or close the popup                   |
@@ -82,7 +84,7 @@ The counts refresh in the background on an interval (see `refreshMinutes`), and 
 
 ### The popup
 
-- **Reviews / Lessons:** the same counts as the pill. When there's something to do, the tile shows **Start reviews ↗** or **Start lessons ↗** and opens that session in your browser. Once your reviews are cleared, the Reviews tile changes to **All done**, with an accent border and the time until your next reviews:
+- **Reviews / Lessons:** the same counts as the pill. With a [daily lesson limit](#dailylessonlimit-daily-lessons-0--no-limit) set, the Lessons tile also notes how many lessons are unlocked in total (e.g. *69 unlocked*); WaniKani's Lesson Picker still offers those. When there's something to do, the tile shows **Start reviews ↗** or **Start lessons ↗** and opens that session in your browser. Once your reviews are cleared, the Reviews tile changes to **All done**, with an accent border and the time until your next reviews:
 
   <p align="center"><img src="https://github.com/erfoip/kanibar/releases/download/screenshots/done.png" alt="kanibar with all reviews done: check mark in the bar and an All done tile" width="360"></p>
 
@@ -115,9 +117,18 @@ Settings are stored in this widget's entry in `~/.config/omarchy/shell.json`. An
 *Boolean, default `true`.*
 Adds the lesson count after the reviews (`鰐 49 · 69`). Lessons are left out when there are none, even if this is on. Turn it off to see reviews only (`鰐 49`). The popup always shows both.
 
+#### `dailyLessonLimit`: Daily lessons (0 = no limit)
+*Integer 0–500, default `0` (no limit).*
+WaniKani's dashboard offers only a limited number of new lessons per day, set under **Settings → App → Lesson Settings → Maximum Recommended Daily Lessons**, even when more are unlocked. The API reports every unlocked lesson and doesn't expose that setting, so by default kanibar shows the full pool, and the pill never reaches the done check once you've finished today's lessons.
+
+Enter the same number here and kanibar shows only the lessons left for today: your limit minus the lessons you started since local midnight, and never more than are unlocked. To count those, each refresh makes one more request (`/assignments` updated today). Some things can make it differ from the dashboard:
+- kanibar assumes WaniKani's day starts at local midnight. WaniKani doesn't document when it resets.
+- Lessons done in the Lesson Picker count toward the limit too.
+- If today's count can't be fetched, kanibar shows up to the full limit rather than hide lessons.
+
 #### `hideWhenIdle`: Hide when nothing is due
 *Boolean, default `false`.*
-Hides the pill whenever it would only show the done check: no reviews, and either no lessons or lessons hidden with `showLessons` off. It comes back as soon as something it would show unlocks. Good if you only want to see kanibar when there's work to do. While it's hidden, open the popup with the command `omarchy-shell shell toggle io.github.erfoip.kanibar` (e.g. from a keybinding).
+Hides the pill whenever it would only show the done check: no reviews, and either no lessons (none left today, if you set `dailyLessonLimit`) or lessons hidden with `showLessons` off. It comes back as soon as something it would show unlocks. Good if you only want to see kanibar when there's work to do. While it's hidden, open the popup with the command `omarchy-shell shell toggle io.github.erfoip.kanibar` (e.g. from a keybinding).
 
 #### `highlightThreshold`: Highlight at
 *Integer 0–1000, step 10, default `0` (off).*
@@ -176,6 +187,7 @@ The settings page's **Account** section shows who you're connected as, and has:
 {
   "id": "io.github.erfoip.kanibar",
   "showLessons": true,
+  "dailyLessonLimit": 15,
   "hideWhenIdle": false,
   "highlightThreshold": 100,
   "refreshMinutes": 10,
@@ -221,7 +233,7 @@ Only English ships so far. Translations are welcome:
 - **What the keyring does and doesn't protect.** It keeps the token out of kanibar's own code and out of config files that tend to end up in dotfiles. It doesn't shield the token from programs running as you: any of them can ask the keyring for it, as with any app's secret on Linux. Whether it's encrypted on disk depends on your keyring's password. Omarchy's default keyring has none, so its file in `~/.local/share/keyrings` is unencrypted and readable only by you. To encrypt it, set a password on the keyring in Seahorse; you'll then be asked to unlock it once per session, the first time an app needs a secret.
 - **Defensive by default.** Every request goes to the fixed HTTPS address `api.wanikani.com` through `curl`, gives up after 15 seconds, and is dropped if the response exceeds 2 MB. The token reaches curl on stdin, never on the command line. Redirects are never followed, so the token can't be forwarded to another host, and your `~/.curlrc` is ignored so it can't change that. Data from the API is validated before use: counts are kept within sane ranges, lists are capped, and text such as usernames and kanji meanings is length-limited and always shown as plain text, never interpreted as markup.
 - **Requests.**
-  - **Background refresh:** 2 requests (`/summary`, `/user`) every `refreshMinutes` and after each full hour. You can turn this off.
+  - **Background refresh:** 2 requests (`/summary`, `/user`) every `refreshMinutes` and after each full hour, plus 1 (`/assignments` updated today) while `dailyLessonLimit` is set. You can turn this off.
   - **Popup details:** 7 more (5 stage counts plus 2 for the current level), only while the popup is open and at most every two minutes.
   - **Daily reminder:** 1 request.
 

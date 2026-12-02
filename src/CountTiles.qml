@@ -5,6 +5,9 @@ import "Model.js" as Model
 
 // Reviews and lessons available now, side by side. Once every review is
 // done the reviews tile shows the check and when the next ones unlock.
+// With a daily lesson limit, the lessons tile shows what's left of today's
+// and notes how many more are unlocked (reachable in WaniKani's Lesson
+// Picker).
 Row {
   id: tiles
 
@@ -13,6 +16,7 @@ Row {
   property string fontFamily: Style.font.family
   property int reviews: 0
   property int lessons: 0
+  property int lessonsUnlocked: 0
   property bool reviewsDone: false
   property string nextReviewsText: ""   // "in 2h", or "" when unknown
 
@@ -45,6 +49,9 @@ Row {
     label: tiles.l10n.t("tile.lessons")
     valueText: tiles.l10n.formatNumber(tiles.lessons)
     highlighted: tiles.lessons > 0
+    note: tiles.lessonsUnlocked > tiles.lessons
+      ? Model.fill(tiles.l10n.t("tile.unlocked"), tiles.l10n.formatNumber(tiles.lessonsUnlocked))
+      : ""
     actionText: tiles.lessons > 0 ? tiles.l10n.t("tile.startLessons") : ""
     onActivated: tiles.lessonsActivated()
   }

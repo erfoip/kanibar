@@ -45,12 +45,13 @@ function run(script, waitMs, startMs = 800, { settings = { refreshMinutes: 0, re
   const keyring = fakeKeyring(base, { secret: tokenFile ? OLD : null, down: keyringDown })
   const bin = keyring.bin
   const calls = path.join(base, "curl-calls")
-  // One body for every endpoint: a user, and three reviews due since 2020.
+  // One body for every endpoint: a user, three reviews and 20 lessons due
+  // since 2020. As an /assignments page it holds no assignments.
   fs.writeFileSync(path.join(bin, "curl"), `#!/bin/sh
 cat > /dev/null
 echo "$*" >> "${calls}"
 sleep 1.5
-printf '%s\\n%s' '{"data":{"username":"old-account","level":5,"lessons":[],"reviews":[{"available_at":"2020-01-01T00:00:00Z","subject_ids":[1,2,3]}]}}' 200
+printf '%s\\n%s' '{"data":{"username":"old-account","level":5,"lessons":[{"available_at":"2020-01-01T00:00:00Z","subject_ids":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]}],"reviews":[{"available_at":"2020-01-01T00:00:00Z","subject_ids":[1,2,3]}]}}' 200
 `, { mode: 0o755 })
   // Logs instead of notifying.
   const notifications = path.join(base, "notifications")
@@ -96,6 +97,7 @@ ShellRoot {
       })
       log("background", { attached: service.attached, backgroundRefresh: service.backgroundRefresh, reminderActive: service.reminder.active })
       log("keyringAvailable", service.keyringAvailable)
+      log("lessons", { today: service.lessons, unlocked: service.counts ? service.counts.lessonsUnlocked : null })
       Qt.quit()
     }
   }
@@ -218,4 +220,19 @@ test("Removing the last widget during a popup refresh starts no detail requests"
   `, 4000, 2800)
   assert.equal(details(r), 0, r.curlCalls.join("\n"))
   assert.equal(r.final.user, "old-account")   // from the startup refresh, before detaching
+})
+
+// ---------- Daily lesson limit ----------
+
+test("A daily lesson limit fetches today's lessons and caps the count", { skip }, () => {
+  const r = run(``, 2500, 800, { settings: { refreshMinutes: 0, reminderEnabled: false, dailyLessonLimit: 15 } })
+  const started = r.curlCalls.filter(c => c.includes("/v2/assignments?srs_stages=1,2,3,4&updated_after="))
+  assert.equal(started.length, 1, r.curlCalls.join("\n"))
+  assert.deepEqual(r.lessons, { today: 15, unlocked: 20 })
+})
+
+test("control: without a limit, no extra request and every unlocked lesson counts", { skip }, () => {
+  const r = run(``, 2500, 800, { settings: { refreshMinutes: 0, reminderEnabled: false } })
+  assert.equal(r.curlCalls.filter(c => c.includes("/v2/assignments")).length, 0, r.curlCalls.join("\n"))
+  assert.deepEqual(r.lessons, { today: 20, unlocked: 20 })
 })

@@ -23,6 +23,7 @@
     "defaults": {
       "refreshMinutes": 10,
       "showLessons": true,
+      "dailyLessonLimit": 0,
       "hideWhenIdle": false,
       "highlightThreshold": 0,
       "reminderEnabled": false,
@@ -47,11 +48,21 @@
         "defaultValue": true
       },
       {
+        "key": "dailyLessonLimit",
+        "type": "integer",
+        "label": "Daily lessons (0 = no limit)",
+        "min": 0,
+        "max": 500,
+        "step": 1,
+        "defaultValue": 0,
+        "description": "Your \"Maximum Recommended Daily Lessons\" from WaniKani's lesson settings. The API doesn't expose it, so enter it here: kanibar then counts only the lessons left for today (since local midnight) instead of every unlocked one. 0 shows every unlocked lesson."
+      },
+      {
         "key": "hideWhenIdle",
         "type": "boolean",
         "label": "Hide when nothing is due",
         "defaultValue": false,
-        "description": "Hide the bar pill while it would only show the done check: no reviews, and no lessons or lessons hidden from the bar."
+        "description": "Hide the bar pill while it would only show the done check: no reviews, and no lessons (none left today, with a daily lesson limit) or lessons hidden from the bar."
       },
       {
         "key": "highlightThreshold",

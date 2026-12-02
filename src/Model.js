@@ -202,6 +202,53 @@ function parseUser(json) {
   }
 }
 
+// ---------- Daily lesson limit ----------
+// WaniKani's dashboard offers at most "Maximum Recommended Daily Lessons"
+// new lessons per day, while /summary lists every unlocked lesson (the
+// Lesson Picker's pool). The API exposes neither that setting nor the
+// dashboard's count, so the user enters the limit in kanibar and kanibar
+// counts the lessons started since local midnight itself.
+var MAX_DAILY_LESSON_LIMIT = 500
+
+// An item started today has had at most a few reviews: even on the
+// accelerated levels 1–2 it can't pass Apprentice 4 within a day. Filtering
+// by stage keeps the response small (one page) on heavy review days.
+var STARTED_TODAY_STAGES = "1,2,3,4"
+
+function startOfDay(time) {
+  var d = new Date(time)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+// Assignments touched since `dayStart`; lessonsStartedSince counts the ones
+// whose lesson was finished since then.
+function startedTodayPath(dayStart) {
+  return "/assignments?srs_stages=" + STARTED_TODAY_STAGES + "&updated_after=" + new Date(dayStart).toISOString()
+}
+
+function lessonsStartedSince(json, sinceMs) {
+  var started = 0
+  list(json && json.data, MAX_ASSIGNMENTS).forEach(function(resource) {
+    var time = timeOf(dataOf(resource).started_at)
+    if (time !== null && time >= sinceMs) started++
+  })
+  return clampInt(started, 0, MAX_COUNT)
+}
+
+// `summary` with `lessons` cut to what is left of today's limit, and the
+// full pool kept as `lessonsUnlocked`. `limit` 0 means no limit.
+// `startedToday` < 0 means unknown (not fetched yet, or failed), counted
+// as 0: the count can then be too high, but never hides lessons.
+function limitLessons(summary, limit, startedToday) {
+  if (!summary) return summary
+  var result = {}
+  for (var key in summary) result[key] = summary[key]
+  result.lessonsUnlocked = summary.lessons
+  if (limit > 0) result.lessons = Math.min(summary.lessons, Math.max(0, limit - Math.max(0, startedToday)))
+  return result
+}
+
 function startOfHour(time) {
   var d = new Date(time)
   d.setMinutes(0, 0, 0)
@@ -427,7 +474,7 @@ function clockText(value) {
 // Keys the setSetting IPC call may write: the manifest's settings, except
 // apiToken, which only goes through the popup's validated token flow.
 var IPC_SETTING_KEYS = [
-  "refreshMinutes", "showLessons", "hideWhenIdle", "highlightThreshold",
+  "refreshMinutes", "showLessons", "dailyLessonLimit", "hideWhenIdle", "highlightThreshold",
   "reminderEnabled", "reminderTime", "reminderMinReviews"
 ]
 

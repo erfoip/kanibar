@@ -15,6 +15,7 @@ Column {
 
   // Current settings
   property bool showLessons: true
+  property int dailyLessonLimit: 0
   property bool hideWhenIdle: false
   property int highlightThreshold: 0
   property int refreshMinutes: Model.DEFAULT_REFRESH_MINUTES
@@ -34,6 +35,7 @@ Column {
   // True while a text field has focus, so the panel lets keys through.
   readonly property bool typing: reminderTimeField.activeFocus
     || highlightField.field.activeFocus || refreshField.field.activeFocus || minReviewsField.field.activeFocus
+    || dailyLessonsField.field.activeFocus
 
   signal settingChanged(string key, var value)
   signal testNotificationRequested()
@@ -84,6 +86,22 @@ Column {
       checked: page.showLessons
       onToggled: page.settingChanged("showLessons", !page.showLessons)
     }
+  }
+  PageRow {
+    label: page.l10n.t("settings.dailyLessons")
+    PageNumber {
+      id: dailyLessonsField
+      value: page.dailyLessonLimit
+      from: 0; to: Model.MAX_DAILY_LESSON_LIMIT; stepSize: 1
+      onModified: function(v) { page.settingChanged("dailyLessonLimit", v) }
+    }
+  }
+  CaptionText {
+    width: parent.width
+    wrapMode: Text.WordWrap
+    text: page.l10n.t("settings.dailyLessonsHint")
+    foreground: page.foreground
+    fontFamily: page.fontFamily
   }
   PageRow {
     label: page.l10n.t("settings.hideWhenIdle")

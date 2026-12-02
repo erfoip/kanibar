@@ -70,6 +70,9 @@ Item {
   readonly property bool reminderEnabled: setting("reminderEnabled", false) === true
   readonly property string reminderTime: Model.clockText(setting("reminderTime", Model.DEFAULT_REMINDER_TIME))
   readonly property int reminderMinReviews: Model.intSetting(setting("reminderMinReviews", 1), 1, 1)
+  // WaniKani's "Maximum Recommended Daily Lessons", entered by hand: the API
+  // doesn't expose it. 0 = no limit (show every unlocked lesson).
+  readonly property int dailyLessonLimit: Model.intSetting(setting("dailyLessonLimit", 0), 0, 0, Model.MAX_DAILY_LESSON_LIMIT)
 
   // ---------- State ----------
   // Everything between here and "End of account state" belongs to the
@@ -80,13 +83,18 @@ Item {
   // stay visible.
   property var summary: null
   property var user: null
+  // Lessons started since local midnight, for the daily limit; -1 = unknown.
+  // Fetched with the summary only while a limit is set.
+  property int lessonsStartedToday: -1
+  property string lessonsStartedDay: ""   // Model.dateKey of that count
   property var error: null              // Model message or null
   property bool loading: false
   property real lastUpdated: 0
 
   // ---------- Popup details: SRS breakdown + level progress ----------
   // Fetched only while a popup is open, at most every DETAILS_MAX_AGE_MS,
-  // so the background refresh stays at two requests.
+  // so the background refresh stays at two requests (three with a daily
+  // lesson limit).
   property var srsCounts: null
   property var levelInfo: null
   property bool detailsLoading: false
@@ -101,8 +109,12 @@ Item {
   // Timed refreshes run only while a widget is attached and has a token.
   readonly property bool backgroundRefresh: attached && hasToken && autoRefresh
 
-  readonly property int reviews: summary ? summary.reviews : 0
-  readonly property int lessons: summary ? summary.lessons : 0
+  // The summary as the bar and popup show it: `lessons` is what's left of
+  // today's limit, `lessonsUnlocked` the full pool.
+  readonly property var counts: Model.limitLessons(summary, dailyLessonLimit, lessonsStartedToday)
+
+  readonly property int reviews: counts ? counts.reviews : 0
+  readonly property int lessons: counts ? counts.lessons : 0
 
   // The token file is gone: each screen's Panel returns to its main view.
   signal disconnected()
@@ -118,22 +130,43 @@ Item {
     if (service.loading) return
     service.loading = true
     var epoch = service.attachEpoch
-    apiClient.getAll(["/summary", "/user"], function(results) {
+    var paths = ["/summary", "/user"]
+    // The day kanibar counts in: local midnight, assumed to be when
+    // WaniKani's daily lessons reset too.
+    var startedAt = Date.now()
+    var dayStart = Model.startOfDay(startedAt)
+    if (service.dailyLessonLimit > 0) paths.push(Model.startedTodayPath(dayStart))
+    apiClient.getAll(paths, function(results) {
       if (!service.stillAttached(epoch)) return
       var summaryResult = results[0]
       var userResult = results[1]
+      var startedResult = results[2]
       if (summaryResult.status === 200) service.summary = Model.parseSummary(summaryResult.json, Date.now())
       if (userResult.status === 200) service.user = Model.parseUser(userResult.json)
+      service.updateStartedToday(startedResult, dayStart, startedAt)
       service.tokenMalformed = summaryResult.status === Model.STATUS_BAD_TOKEN
       if (Model.tokenRejected(summaryResult.status) || Model.tokenRejected(userResult.status)) service.tokenRejected = true
       else if (userResult.status === 200) service.tokenRejected = false
 
-      var failed = [summaryResult, userResult].filter(function(r) { return r.status !== 200 })[0]
+      var failed = results.filter(function(r) { return r.status !== 200 })[0]
       service.error = failed ? Model.errorInfo(failed.status) : null
       if (!failed) service.lastUpdated = Date.now()
       service.loading = false
       if (userResult.status === 200 && withDetails) service.refreshDetails(false)
     })
+  }
+
+  // A count from an earlier day never carries over: if today's couldn't be
+  // fetched, it's unknown rather than yesterday's.
+  function updateStartedToday(result, dayStart, now) {
+    var day = Model.dateKey(now)
+    if (result && result.status === 200) {
+      service.lessonsStartedToday = Model.lessonsStartedSince(result.json, dayStart)
+      service.lessonsStartedDay = day
+    } else if (service.lessonsStartedDay !== day) {
+      service.lessonsStartedToday = -1
+      service.lessonsStartedDay = ""
+    }
   }
 
   function refreshDetails(force) {
@@ -180,6 +213,8 @@ Item {
   function resetAccount() {
     service.summary = null
     service.user = null
+    service.lessonsStartedToday = -1
+    service.lessonsStartedDay = ""
     service.error = null
     service.loading = false
     service.lastUpdated = 0
@@ -196,6 +231,9 @@ Item {
     service.resetAccount()
     service.disconnected()
   }
+
+  // A newly set limit needs today's started count.
+  onDailyLessonLimitChanged: if (dailyLessonLimit > 0) Qt.callLater(function() { service.refresh(false) })
 
   onApiTokenChanged: {
     service.resetAccount()
@@ -231,6 +269,8 @@ Item {
     active: service.attached && service.reminderEnabled && service.hasToken
     clockMinutes: Model.parseClock(service.reminderTime)
     minReviews: service.reminderMinReviews
+    dailyLessonLimit: service.dailyLessonLimit
+    lessonsStartedToday: service.lessonsStartedToday
     onSummaryFetched: function(summary) { service.summary = summary }
   }
 

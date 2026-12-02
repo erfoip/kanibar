@@ -276,3 +276,46 @@ test("reminderDue fires once per day after the configured time", () => {
   assert.equal(Model.reminderDue(at(22, 30), -1, ""), false)
   assert.equal(Model.dateKey(at(9, 0)), "2026-11-15")
 })
+
+// ---------- Daily lesson limit ----------
+
+test("startedTodayPath asks for today's low-stage assignments", () => {
+  const midnight = new Date(2026, 10, 15, 0, 0).getTime()
+  assert.equal(Model.startOfDay(new Date(2026, 10, 15, 13, 45).getTime()), midnight)
+  assert.equal(Model.startedTodayPath(midnight),
+    "/assignments?srs_stages=1,2,3,4&updated_after=" + new Date(midnight).toISOString())
+})
+
+test("lessonsStartedSince counts lessons finished since the start of the day", () => {
+  const midnight = new Date(2026, 10, 15, 0, 0).getTime()
+  const at = (h) => new Date(2026, 10, 15, h, 0).toISOString()
+  const json = { data: [
+    { data: { started_at: at(9) } },
+    { data: { started_at: at(14) } },
+    { data: { started_at: new Date(midnight - 60000).toISOString() } },   // yesterday, reviewed today
+    { data: { started_at: null } },
+    { data: { started_at: "x".repeat(100) } },
+    null
+  ] }
+  assert.equal(Model.lessonsStartedSince(json, midnight), 2)
+  for (const bad of [null, {}, { data: "x" }]) assert.equal(Model.lessonsStartedSince(bad, midnight), 0)
+})
+
+test("limitLessons caps lessons at what is left of today's limit", () => {
+  const s = { reviews: 4, lessons: 69, nextReviewsAt: null }
+  assert.deepEqual(plain(Model.limitLessons(s, 0, 3)), { ...s, lessonsUnlocked: 69 })   // no limit
+  assert.equal(Model.limitLessons(s, 15, 0).lessons, 15)
+  assert.equal(Model.limitLessons(s, 15, 12).lessons, 3)
+  assert.equal(Model.limitLessons(s, 15, 20).lessons, 0)     // more done in the Lesson Picker
+  assert.equal(Model.limitLessons(s, 15, -1).lessons, 15)    // unknown: up to the full limit
+  assert.equal(Model.limitLessons({ ...s, lessons: 4 }, 15, 2).lessons, 4)   // fewer unlocked
+  assert.equal(Model.limitLessons(s, 15, 20).lessonsUnlocked, 69)
+  assert.equal(s.lessons, 69)                                 // input untouched
+  assert.equal(Model.limitLessons(null, 15, 0), null)
+})
+
+test("a used-up daily limit counts as idle", () => {
+  const done = Model.limitLessons({ reviews: 0, lessons: 69 }, 15, 15)
+  assert.equal(Model.idle(done, true), true)
+  assert.deepEqual(plain(Model.barParts(done, true)), { main: Model.DONE_MARK, extra: "", done: true })
+})

@@ -71,7 +71,8 @@ Panel {
   // ---------- Account state, from the service ----------
   readonly property bool keyringAvailable: !ready || service.keyringAvailable
   readonly property bool hasToken: ready && service.hasToken
-  readonly property var summary: ready ? service.summary : null
+  // Lessons already cut to today's limit (Service.counts).
+  readonly property var summary: ready ? service.counts : null
   readonly property var user: ready ? service.user : null
   readonly property var error: ready ? service.error : null
   readonly property bool loading: ready && service.loading
@@ -83,10 +84,12 @@ Panel {
   readonly property bool disconnectIncomplete: ready && service.tokenSession.disconnectIncomplete
   readonly property int reviews: summary ? summary.reviews : 0
   readonly property int lessons: summary ? summary.lessons : 0
+  readonly property int lessonsUnlocked: summary ? summary.lessonsUnlocked : 0
 
   // ---------- Display settings (this screen) ----------
   readonly property int refreshMinutes: ready ? service.refreshMinutes : Model.DEFAULT_REFRESH_MINUTES
   readonly property bool showLessons: setting("showLessons", true) === true
+  readonly property int dailyLessonLimit: ready ? service.dailyLessonLimit : 0
   readonly property bool hideWhenIdle: setting("hideWhenIdle", false) === true
   readonly property int highlightThreshold: Model.intSetting(setting("highlightThreshold", 0), 0, 0)
   readonly property bool reminderEnabled: ready && service.reminderEnabled
@@ -316,6 +319,7 @@ Panel {
           foreground: body.fg
           fontFamily: body.family
           showLessons: root.showLessons
+          dailyLessonLimit: root.dailyLessonLimit
           hideWhenIdle: root.hideWhenIdle
           highlightThreshold: root.highlightThreshold
           refreshMinutes: root.refreshMinutes
@@ -377,6 +381,7 @@ Panel {
           fontFamily: body.family
           reviews: root.reviews
           lessons: root.lessons
+          lessonsUnlocked: root.lessonsUnlocked
           reviewsDone: root.reviewsDone
           nextReviewsText: root.summary && root.summary.nextReviewsAt !== null
             ? strings.durationText(root.summary.nextReviewsAt, root.now)

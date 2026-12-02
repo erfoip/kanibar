@@ -15,6 +15,9 @@ Item {
   property bool active: false       // setting on and a token present
   property int clockMinutes: -1     // Model.parseClock of the setting
   property int minReviews: 1
+  // For the lesson count in the notification (see Model.limitLessons).
+  property int dailyLessonLimit: 0
+  property int lessonsStartedToday: -1
 
   // Date key of the last day handled, "" if none.
   property string lastDate: ""
@@ -54,7 +57,8 @@ Item {
       var summary = Model.parseSummary(json, Date.now())
       reminder.summaryFetched(summary)
       reminder.markDone(now)
-      if (summary.reviews >= reminder.minReviews) reminder.send(summary.reviews, summary.lessons)
+      var lessons = Model.limitLessons(summary, reminder.dailyLessonLimit, reminder.lessonsStartedToday).lessons
+      if (summary.reviews >= reminder.minReviews) reminder.send(summary.reviews, lessons)
     })
   }
 
