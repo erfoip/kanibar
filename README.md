@@ -165,6 +165,21 @@ How often the bar counts are fetched in the background. While it's on, kanibar a
 
 `0` turns background refresh off completely: no interval and no hourly refresh. The counts then update only when you open the popup or middle-click the pill. The daily reminder, if enabled, still checks at its time.
 
+### Appearance
+
+#### `backgroundPattern`: Background
+*One of `none` (default), `sakura`, `seigaiha`, `asanoha`, `shippo`.*
+Puts a faint Japanese pattern behind the whole popup, up to its border and around its rounded corners:
+
+| Value | Pattern |
+|---|---|
+| `sakura` | **Cherry blossoms:** a blossoming branch reaching in from the bottom-right corner, and a few petals drifting across the card, sparser toward the top |
+| `seigaiha` | **Waves:** overlapping fans of arcs, the classic "blue ocean waves" |
+| `asanoha` | **Hemp leaf:** a lattice of six-pointed stars |
+| `shippo` | **Circles:** interlocking rings, the "seven treasures" |
+
+Everything is drawn from your Omarchy theme's colors, so it follows theme switches, light or dark. The lines use the theme's foreground and the branch too; the blossoms use the theme's `magenta` when it's actually pink, red or violet, and its accent color otherwise (some themes use that slot for teal). Each pattern is kept to a few percent of opacity, and the busier lattices fainter still, so text, numbers and bars stay as readable as without it. The patterns are drawn in code, with no images and no requests, and repainted only when the popup's size, the pattern or the theme changes.
+
 ### Daily reminder
 
 <p align="center">
@@ -222,6 +237,7 @@ The settings page's **Account** section shows who you're connected as, and has:
   "hideWhenIdle": false,
   "highlightThreshold": 100,
   "refreshMinutes": 10,
+  "backgroundPattern": "sakura",
   "reminderEnabled": true,
   "reminderTime": "19:00",
   "reminderMinReviews": 10,
@@ -310,11 +326,12 @@ omarchy restart shell                              # QML hot reload is unreliabl
 | `src/TokenStore.qml` | Looks up, saves and removes the token in the system keyring (`secret-tool`) |
 | `src/TokenSession.qml` | Token entry flow: check, save, cancel and disconnect, in a fixed order |
 | `src/Reminder.qml` | Daily review reminder and its notification |
-| `src/BarPill.qml`, `SettingsPage.qml`, `NavTabs.qml`, `LevelPage.qml`, `GoalPage.qml`, `TokenEntry.qml`, `CountTiles.qml`, `StageBar.qml`, `ItemGrid.qml`, `LevelTimeline.qml`, `SrsBreakdown.qml`, `ReviewForecast.qml` | Views: read state, emit intent |
+| `src/BarPill.qml`, `SettingsPage.qml`, `NavTabs.qml`, `LevelPage.qml`, `GoalPage.qml`, `TokenEntry.qml`, `CountTiles.qml`, `StageBar.qml`, `ItemGrid.qml`, `LevelTimeline.qml`, `SrsBreakdown.qml`, `ReviewForecast.qml`, `PatternBackground.qml` | Views: read state, emit intent |
 | `src/PlainText.qml`, `CaptionText.qml`, `ActionButton.qml`, `SectionHeader.qml`, `SettingRow.qml`, `StatTile.qml` | Small building blocks; all text goes through `PlainText`, and every action is an `ActionButton` (the shell's `Button`) |
 | `src/Localization.qml` | Catalog lookup and number/time formatting |
 | `src/Model.js` | Pure parsing, validation and placeholder helpers (no QML), unit-tested in `test/` |
 | `src/Palette.js` | Colors derived from the bar foreground |
+| `src/Patterns.js` | The background patterns, drawn on a Canvas from the theme's colors; unit-tested in `test/patterns.test.js` |
 | `i18n/` | Translation catalogs (`en.json`) |
 | `test/` | `model.test.js`: Model.js unit tests. `contracts.test.js`: every string exists in `en.json` and is used, every text renders plain text, animations stay within Omarchy's motion rules. `transport.test.js`: curl, run for real. `fake-keyring.js`: a stand-in `secret-tool`, so tests never touch your real keyring. `token-session.test.js`, `service.test.js`, `token-entry.test.js`, `timeline.test.js`: the token entry flow, the shared service (including two screens acting at once), the token field and the timeline's hover text, run in Quickshell (skipped without `qs` and Omarchy's shell) |
 | `preview.png` | Marketplace preview |

@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "Patterns.js" as Patterns
 
 // Kanibar: WaniKani reviews and lessons on the Omarchy bar.
 // The pill shows reviews (and lessons) available now; clicking opens a popup
@@ -97,6 +98,11 @@ Panel {
   readonly property bool showLessons: setting("showLessons", true) === true
   readonly property int dailyLessonLimit: ready ? service.dailyLessonLimit : 0
   readonly property bool hideWhenIdle: setting("hideWhenIdle", false) === true
+  // Optional Japanese pattern behind the popup (Patterns.STYLES).
+  readonly property string backgroundPattern: {
+    var style = setting("backgroundPattern", "none")
+    return Patterns.isStyle(style) ? style : "none"
+  }
   readonly property int highlightThreshold: Model.intSetting(setting("highlightThreshold", 0), 0, 0)
   readonly property bool reminderEnabled: ready && service.reminderEnabled
   readonly property string reminderTime: ready ? service.reminderTime : Model.DEFAULT_REMINDER_TIME
@@ -317,6 +323,16 @@ Panel {
       readonly property color fg: root.contentForeground
       readonly property string family: root.contentFontFamily
 
+      // Behind everything else: reaches into the card's padding, up to its
+      // border, and follows its rounded corners.
+      PatternBackground {
+        anchors.fill: parent
+        anchors.margins: -panel.padding
+        style: root.backgroundPattern
+        foreground: body.fg
+        radius: Math.max(0, Style.cornerRadius - Style.space(2))
+      }
+
       Column {
         id: column
         anchors.left: parent.left
@@ -375,6 +391,7 @@ Panel {
           fontFamily: body.family
           showLessons: root.showLessons
           dailyLessonLimit: root.dailyLessonLimit
+          backgroundPattern: root.backgroundPattern
           hideWhenIdle: root.hideWhenIdle
           highlightThreshold: root.highlightThreshold
           refreshMinutes: root.refreshMinutes

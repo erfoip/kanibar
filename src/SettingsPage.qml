@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "Patterns.js" as Patterns
 
 // The popup's settings page. It reads state and emits intent; Panel.qml owns
 // every value and is the only writer of shell.json.
@@ -16,6 +17,7 @@ Column {
   // Current settings
   property bool showLessons: true
   property int dailyLessonLimit: 0
+  property string backgroundPattern: "none"
   property bool hideWhenIdle: false
   property int highlightThreshold: 0
   property int refreshMinutes: Model.DEFAULT_REFRESH_MINUTES
@@ -126,6 +128,23 @@ Column {
       value: page.refreshMinutes
       from: 0; to: Model.MAX_REFRESH_MINUTES; stepSize: 1
       onModified: function(v) { page.settingChanged("refreshMinutes", v) }
+    }
+  }
+
+  // ---------- Appearance ----------
+  PageSeparator {}
+  PageHeader { text: page.l10n.t("settings.appearance") }
+
+  PageRow {
+    label: page.l10n.t("settings.pattern")
+    Dropdown {
+      width: Style.space(170)
+      showLabel: false
+      foreground: page.foreground
+      fontFamily: page.fontFamily
+      options: Patterns.STYLES.map(function(style) { return { value: style, label: page.l10n.t("pattern." + style) } })
+      value: page.backgroundPattern
+      onChanged: function(v) { page.settingChanged("backgroundPattern", v) }
     }
   }
 

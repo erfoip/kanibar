@@ -783,7 +783,7 @@ function clockText(value) {
 // Keys the setSetting IPC call may write: the manifest's settings, except
 // apiToken, which only goes through the popup's validated token flow.
 var IPC_SETTING_KEYS = [
-  "refreshMinutes", "showLessons", "dailyLessonLimit", "hideWhenIdle", "highlightThreshold",
+  "refreshMinutes", "showLessons", "dailyLessonLimit", "hideWhenIdle", "highlightThreshold", "backgroundPattern",
   "reminderEnabled", "reminderTime", "reminderMinReviews", "statsTargetLevel"
 ]
 

@@ -26,6 +26,7 @@
       "dailyLessonLimit": 0,
       "hideWhenIdle": false,
       "highlightThreshold": 0,
+      "backgroundPattern": "none",
       "reminderEnabled": false,
       "reminderTime": "19:00",
       "reminderMinReviews": 1,
@@ -74,6 +75,14 @@
         "step": 10,
         "defaultValue": 0,
         "description": "Color the pill with the urgent color once this many reviews are waiting. 0 turns it off."
+      },
+      {
+        "key": "backgroundPattern",
+        "type": "enum",
+        "label": "Background pattern",
+        "options": ["none", "sakura", "seigaiha", "asanoha", "shippo"],
+        "defaultValue": "none",
+        "description": "An optional, faint Japanese pattern behind the popup, drawn in your theme's colors: cherry blossoms (sakura), waves (seigaiha), hemp leaf (asanoha) or interlocking circles (shippo)."
       },
       {
         "key": "reminderEnabled",
